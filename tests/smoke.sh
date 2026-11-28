@@ -90,6 +90,12 @@ out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/
 $out"
 pass "git prompt"
 
+# The bat-style cat: layout, colors, options, git markers, passthrough (tests/cat.zsh)
+out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/cat.zsh'" </dev/null 2>&1)" \
+  || fail "bat-style cat:
+$out"
+pass "bat-style cat"
+
 # --- Vim ----------------------------------------------------------------------
 # Vim needs a terminal to load plugins normally, so run it under script(1)
 # and record any error messages to a file.
