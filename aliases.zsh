@@ -14,13 +14,10 @@ alias dotfiles="cd ~/Projects/dotfiles"
 # ==============================================================================
 if [[ "$OSTYPE" == darwin* ]]; then
   alias ls="ls -G"
-  alias ll="ls -lhG"
-  alias la="ls -lahG"
 else
   alias ls="ls --color=auto"
-  alias ll="ls -lh --color=auto"
-  alias la="ls -lah --color=auto"
 fi
+# ll, la (long listings) and lt (tree) are functions in functions.zsh
 
 # Ask before overwriting or deleting
 alias cp="cp -i"

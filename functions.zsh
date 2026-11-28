@@ -308,3 +308,401 @@ vless() {
   fi
   vim --cmd 'let no_plugin_maps = 1' -c 'runtime! macros/less.vim' -- "${@:--}"
 }
+
+# ==============================================================================
+# LISTINGS: eza-style ll/la and a tree-style lt
+# ==============================================================================
+# ll (la with dotfiles) is a long listing with folders first, colored
+# permissions, readable sizes, relative dates, a git status column and symlink
+# targets. lt draws a tree that respects .gitignore. File details come from
+# zsh's built-in zstat, so the only outside command is git, at most twice per
+# listing. Piped output falls back to plain `ls -lh` (ll/la) or an uncolored
+# tree (lt).
+
+zmodload zsh/stat zsh/datetime 2>/dev/null
+
+# Colors, empty when color is off ($color is set by the caller)
+_ls_colors() {
+  if (( color )); then
+    c_reset=$'\e[0m' c_dim=$'\e[90m' c_bold=$'\e[1m' c_dir=$'\e[1;34m' c_link=$'\e[35m'
+    c_exec=$'\e[32m' c_r=$'\e[33m' c_w=$'\e[31m' c_x=$'\e[32m' c_other=$'\e[33m'
+    c_green=$'\e[32m' c_blue=$'\e[34m' c_yellow=$'\e[33m' c_red=$'\e[31m' c_cyan=$'\e[36m'
+  else
+    c_reset= c_dim= c_bold= c_dir= c_link= c_exec= c_r= c_w= c_x= c_other=
+    c_green= c_blue= c_yellow= c_red= c_cyan=
+  fi
+}
+
+# Git status for everything under a folder, in _ls_git (path -> XY) and
+# _ls_gitdir (folder -> combined state of its contents), paths relative to it.
+# Sets _ls_in_repo. One rev-parse and one status call.
+_ls_git_load() {   # _ls_git_load <folder>
+  typeset -gA _ls_git _ls_gitdir
+  typeset -g _ls_in_repo=0
+  _ls_git=() _ls_gitdir=()
+  local prefix
+  prefix=$(git -C "$1" rev-parse --show-prefix 2>/dev/null) || return 0
+  _ls_in_repo=1
+  # --untracked-files=normal reports untracked and ignored folders as one entry
+  # (overriding status.showUntrackedFiles=all in the gitconfig)
+  local -a items=("${(@0)$(git -C "$1" status --porcelain=v1 -z --ignored \
+                           --untracked-files=normal 2>/dev/null)}")
+  local -i i
+  local item xy p d s x y
+  for (( i = 1; i <= ${#items}; i++ )); do
+    item=${items[i]}
+    [[ -n $item ]] || continue
+    xy=${item[1,2]} p=${item[4,-1]}
+    [[ $xy == [RC]* ]] && (( i++ ))          # renames/copies are followed by the old path
+    [[ $p == $prefix* ]] || continue
+    p=${p#$prefix}
+    _ls_git[$p]=$xy
+    [[ $xy == '!!' ]] && continue            # ignored files don't change a folder's state
+    d=${p%/}
+    while [[ $d == */* ]]; do                # mark each parent folder as changed
+      d=${d%/*}
+      s=${_ls_gitdir[$d]:-'  '} x=${s[1]} y=${s[2]}
+      [[ ${xy[1]} == [^\ ?] ]] && x=M
+      [[ ${xy[2]} != ' ' ]] && y=M
+      _ls_gitdir[$d]="$x$y"
+    done
+  done
+}
+
+# The two-letter git column for a path (relative to the loaded folder)
+_ls_git_state() {  # _ls_git_state <path> <is-folder 0/1>
+  local p=$1 xy=${_ls_git[$1]:-${_ls_git[$1/]}}
+  if [[ -z $xy ]]; then                       # inside an untracked or ignored folder?
+    local d=$p
+    while [[ $d == */* ]]; do
+      d=${d%/*}
+      case ${_ls_git[$d/]} in '??') xy='??'; break ;; '!!') xy='!!'; break ;; esac
+    done
+  fi
+  [[ -z $xy && $2 == 1 ]] && xy=${_ls_gitdir[$p]}
+  local x=${xy[1]:- } y=${xy[2]:- }
+  case $xy in
+    '??') x=' ' y=N ;;
+    '!!') x=' ' y=I ;;
+  esac
+  [[ $x == A ]] && x=N
+  local out="" ch
+  for ch in $x $y; do
+    case $ch in
+      ' ') out+="${c_dim}-${c_reset}" ;;
+      N)   out+="${c_green}N${c_reset}" ;;
+      M)   out+="${c_blue}M${c_reset}" ;;
+      D)   out+="${c_red}D${c_reset}" ;;
+      R|C) out+="${c_yellow}${ch}${c_reset}" ;;
+      I)   out+="${c_dim}I${c_reset}" ;;
+      *)   out+="${c_yellow}${ch}${c_reset}" ;;
+    esac
+  done
+  REPLY=$out
+}
+
+# A name, colored like ls: bold blue folders (with /), magenta links (with
+# their target), green executables
+_ls_name() {       # _ls_name <path> <display name> <mode string>
+  local mode=$3 target
+  case ${mode[1]} in
+    d) REPLY="${c_dir}$2/${c_reset}" ;;
+    l) zstat -L -A target +link -- "$1" 2>/dev/null
+       REPLY="${c_link}$2${c_reset} ${c_dim}→${c_reset} ${target[1]/#$HOME/~}" ;;
+    *) if [[ ${mode[4]} == [xs] ]]; then REPLY="${c_exec}$2${c_reset}"; else REPLY=$2; fi ;;
+  esac
+}
+
+# Readable size: 312, 2.1k, 14k, 1.3M (powers of 1000, as eza shows them)
+_ls_size() {       # _ls_size <bytes>
+  local -i b=$1
+  local unit="" color=$c_green
+  local -F v=$b
+  if (( b >= 1000000000 )); then v=b/1e9 unit=G color=$c_red
+  elif (( b >= 1000000 )); then v=b/1e6 unit=M color=$c_yellow
+  elif (( b >= 1000 )); then v=b/1e3 unit=k
+  fi
+  if [[ -z $unit ]]; then REPLY=$b
+  elif (( v < 9.95 )); then printf -v REPLY '%.1f%s' $v $unit
+  else printf -v REPLY '%.0f%s' $v $unit; fi
+  REPLY_COLOR=$color
+}
+
+# Relative date: just now, 5 minutes ago, 3 days ago, ... then a plain date
+_ls_ago() {        # _ls_ago <mtime>
+  local -i d=$(( EPOCHSECONDS - $1 )) n
+  local unit
+  if (( d < 0 || d >= 180 * 86400 )); then
+    strftime -s REPLY '%e %b %Y' $1; REPLY=${REPLY# }; REPLY_COLOR=$c_dim; return
+  fi
+  if   (( d < 60 ));      then REPLY="just now"; REPLY_COLOR=$c_cyan; return
+  elif (( d < 3600 ));    then n=d/60 unit=minute REPLY_COLOR=$c_cyan
+  elif (( d < 86400 ));   then n=d/3600 unit=hour REPLY_COLOR=$c_cyan
+  elif (( d < 7*86400 )); then n=d/86400 unit=day REPLY_COLOR=$c_blue
+  elif (( d < 30*86400 )); then n=d/604800 unit=week REPLY_COLOR=$c_reset
+  else n=d/2592000 unit=month REPLY_COLOR=$c_dim
+  fi
+  (( n == 1 )) && REPLY="1 $unit ago" || REPLY="$n ${unit}s ago"
+}
+
+# Permissions with each letter colored: r yellow, w red, x green, - dim
+_ls_perms() {      # _ls_perms <mode string>
+  local m=$1 out="" ch
+  local -i i
+  case ${m[1]} in
+    d) out="${c_dir}d${c_reset}" ;;
+    l) out="${c_link}l${c_reset}" ;;
+    -) out="${c_dim}.${c_reset}" ;;
+    *) out="${c_other}${m[1]}${c_reset}" ;;
+  esac
+  for (( i = 2; i <= 10; i++ )); do
+    ch=${m[i]}
+    case $ch in
+      r) out+="${c_r}r${c_reset}" ;;
+      w) out+="${c_w}w${c_reset}" ;;
+      x|s|t) out+="${c_x}${ch}${c_reset}" ;;
+      -) out+="${c_dim}-${c_reset}" ;;
+      *) out+="${c_w}${ch}${c_reset}" ;;
+    esac
+  done
+  REPLY=$out
+}
+
+ll() {
+  if [[ ! -t 1 ]]; then command ls -lh "$@"; return; fi
+  _ll_render "$@"
+}
+
+la() {
+  if [[ ! -t 1 ]]; then command ls -lah "$@"; return; fi
+  _ll_render -a "$@"
+}
+
+_ll_render() {
+  local -i all=0 rev=0 hide_ignored=0 color=1 st=0
+  local sortby=name
+  local -a targets
+  while (( $# )); do
+    case $1 in
+      -a|--all)       all=1 ;;
+      -t)             sortby=time ;;
+      -S)             sortby=size ;;
+      -r|--reverse)   rev=1 ;;
+      --git-ignore)   hide_ignored=1 ;;
+      --color=never)  color=0 ;;
+      --)             shift; targets+=("$@"); break ;;
+      -*)             print -u2 "ll: unknown option $1 (options: -a -t -S -r --git-ignore)"; return 2 ;;
+      *)              targets+=("$1") ;;
+    esac
+    shift
+  done
+  (( ${#targets} )) || targets=(.)
+  local c_reset c_dim c_bold c_dir c_link c_exec c_r c_w c_x c_other c_green c_blue c_yellow c_red c_cyan
+  _ls_colors
+
+  # (all locals declared up front: re-declaring an existing one prints its value.
+  # No $(...) in the per-file loop: each one starts a subshell, about 2 ms a file)
+  local target base mode rel key line header
+  local -i first=1 i k sw dw isd
+  local -a paths names perms sizes scolors dates dcolors gits shown keys order modes
+  local -A sti
+  for target in $targets; do
+    if [[ ! -e $target && ! -L $target ]]; then
+      print -u2 -r -- "ll: $target: No such file or directory"; st=1; continue
+    fi
+    if [[ -d $target && ! -L $target ]]; then
+      base=$target
+      if (( all )); then paths=($target/*(DN)); else paths=($target/*(N)); fi
+      names=(${paths:t})
+      (( ${#targets} > 1 )) && { (( first )) || print; print -r -- "${c_bold}${target}:${c_reset}"; }
+    else
+      base=${target:h} paths=($target) names=($target)
+    fi
+    first=0
+    _ls_git_load "$base"
+
+    # Gather one row per entry
+    perms=() sizes=() scolors=() dates=() dcolors=() gits=() shown=() keys=()
+    for (( i = 1; i <= ${#paths}; i++ )); do
+      zstat -L -H sti -- "${paths[i]}" 2>/dev/null || continue
+      zstat -L -s -A modes +mode -- "${paths[i]}" 2>/dev/null; mode=${modes[1]}
+      isd=0; [[ ${mode[1]} == d ]] && isd=1
+      rel=${${paths[i]#$base/}#./}
+      if (( _ls_in_repo )); then
+        _ls_git_state "$rel" $isd
+        (( hide_ignored )) && [[ $REPLY == *I* ]] && continue
+        gits+=("$REPLY")
+      fi
+      _ls_perms "$mode"; perms+=("$REPLY")
+      if [[ ${mode[1]} == [dl] ]]; then sizes+=("-"); scolors+=("$c_dim")
+      else _ls_size ${sti[size]}; sizes+=("$REPLY"); scolors+=("$REPLY_COLOR"); fi
+      _ls_ago ${sti[mtime]}; dates+=("$REPLY"); dcolors+=("$REPLY_COLOR")
+      _ls_name "${paths[i]}" "${names[i]}" "$mode"; shown+=("$REPLY")
+      case $sortby in
+        name) keys+=("$(( 1 - isd ))${(L)names[i]}"$'\t'"${#shown}") ;;   # folders first
+        time) keys+=("${(l:12::0:)$(( 99999999999 - sti[mtime] ))}"$'\t'"${#shown}") ;;
+        size) # folders count as 0 so files come first
+              local -i bytes=${sti[size]}
+              [[ ${mode[1]} == d ]] && bytes=0
+              keys+=("${(l:16::0:)$(( 999999999999999 - bytes ))}"$'\t'"${#shown}") ;;
+      esac
+    done
+
+    # Column widths, then the header and rows in sorted order
+    sw=4 dw=8
+    for (( k = 1; k <= ${#sizes}; k++ )); do
+      (( ${#sizes[k]} > sw )) && sw=${#sizes[k]}
+      (( ${#dates[k]} > dw )) && dw=${#dates[k]}
+    done
+    header="Permissions ${(l:sw:)${:-Size}} ${(r:dw:)${:-Modified}}"
+    (( _ls_in_repo )) && header+=" Git"
+    print -r -- "${c_bold}${header} Name${c_reset}"
+    order=(${(o)keys})
+    (( rev )) && order=(${(Oa)order})
+    for key in $order; do
+      k=${key##*$'\t'}
+      line="${perms[k]}  ${scolors[k]}${(l:sw:)sizes[k]}${c_reset} ${dcolors[k]}${(r:dw:)dates[k]}${c_reset}"
+      (( _ls_in_repo )) && line+="  ${gits[k]}"
+      print -r -- "$line ${shown[k]}"
+    done
+  done
+  return st
+}
+
+lt() {
+  if [[ -t 1 ]]; then _lt_render "$@" | less -RFX
+  else _lt_render --color=never "$@"; fi
+}
+
+# The visible children of a folder, sorted folders first, in reply
+_lt_children() {   # _lt_children <folder> <relative path> <depth>
+  local dir=$1 rel=$2 p name r pat
+  local -i depth=$3 skip ok has
+  local -a items dirs files reply_saved
+  if (( all )); then items=($dir/*(DN)); else items=($dir/*(N)); fi
+  for p in $items; do
+    name=${p:t}
+    [[ $name == .git ]] && continue
+    r=${rel:+$rel/}$name
+    if (( _ls_in_repo && ! no_ignore )); then
+      [[ ${_ls_git[$r]} == '!!' || ${_ls_git[$r/]} == '!!' ]] && continue
+    fi
+    if (( ${#ignore_pats} )); then
+      skip=0
+      for pat in $ignore_pats; do [[ $name == ${~pat} ]] && { skip=1; break; }; done
+      (( skip )) && continue
+    fi
+    if [[ -d $p && ! -L $p ]]; then
+      # With -P, keep a folder only if something inside it matches
+      if (( ${#only_pats} )) && (( max_depth == 0 || depth < max_depth )); then
+        reply_saved=("${reply[@]}")
+        _lt_children "$p" "$r" $(( depth + 1 ))
+        has=${#reply}
+        reply=("${reply_saved[@]}")
+        (( has )) || continue
+      elif (( ${#only_pats} )); then
+        continue
+      fi
+      dirs+=("$p")
+    else
+      (( dirs_only )) && continue
+      if (( ${#only_pats} )); then
+        ok=0
+        for pat in $only_pats; do [[ $name == ${~pat} ]] && { ok=1; break; }; done
+        (( ok )) || continue
+      fi
+      files+=("$p")
+    fi
+  done
+  reply=(${(oi)dirs} ${(oi)files})
+}
+
+_lt_walk() {       # _lt_walk <folder> <relative path> <line prefix> <depth>
+  local dir=$1 rel=$2 prefix=$3 p name r mode connector more size_txt git_txt s
+  local -i depth=$4 i n isdir bytes
+  local -a kids all_sizes modes
+  local -A sti
+  _lt_children "$dir" "$rel" $depth
+  kids=("${reply[@]}")
+  n=${#kids}
+  for (( i = 1; i <= n; i++ )); do
+    p=${kids[i]} name=${p:t} r=${rel:+$rel/}$name
+    zstat -L -s -A modes +mode -- "$p" 2>/dev/null; mode=${modes[1]}
+    isdir=0; [[ ${mode[1]} == d ]] && isdir=1
+    if (( i == n )); then connector="└── " more="    "; else connector="├── " more="│   "; fi
+    size_txt=""
+    if (( show_size )); then
+      bytes=0
+      if (( isdir )); then
+        all_sizes=()
+        zstat -A all_sizes +size -- $p/**/*(.DN) 2>/dev/null
+        for s in $all_sizes; do (( bytes += s )); done
+      else
+        zstat -L -H sti -- "$p" 2>/dev/null; bytes=${sti[size]}
+      fi
+      _ls_size $bytes
+      size_txt="${c_dim}[${c_reset}${(l:4:)REPLY}${c_dim}]${c_reset}  "
+    fi
+    git_txt=""
+    if (( _ls_in_repo )); then
+      _ls_git_state "$r" $isdir
+      [[ $REPLY == *[NMDRCIT]* ]] && git_txt=" $REPLY"
+    fi
+    _ls_name "$p" "$name" "$mode"
+    print -r -- "${c_dim}${prefix}${connector}${c_reset}${size_txt}${REPLY}${git_txt}"
+    if (( isdir )); then
+      (( ndirs++ ))
+      (( max_depth == 0 || depth < max_depth )) && _lt_walk "$p" "$r" "$prefix$more" $(( depth + 1 ))
+    else
+      (( nfiles++ ))
+    fi
+  done
+}
+
+_lt_render() {
+  local -i all=0 dirs_only=0 show_size=0 no_ignore=0 max_depth=0 color=1 ndirs=0 nfiles=0
+  local -a only_pats ignore_pats
+  local root=""
+  while (( $# )); do
+    case $1 in
+      -a|--all)        all=1 ;;
+      -d|--dirs-only)  dirs_only=1 ;;
+      -s|--size)       show_size=1 ;;
+      -L|--level)      max_depth=$2; shift ;;
+      -P|--pattern)    only_pats+=("$2"); shift ;;
+      -I|--ignore)     ignore_pats+=("$2"); shift ;;
+      --no-ignore)     no_ignore=1 ;;
+      --color=never)   color=0 ;;
+      --color=always)  color=1 ;;
+      -h|--help)
+        print -r -- "lt [options] [folder]   tree view, folders first, .gitignore respected
+
+  -L, --level N       only N levels deep
+  -a, --all           include dotfiles (.git is always skipped)
+  -d, --dirs-only     folders only
+  -s, --size          sizes ([2.1k]); folders show the total of their contents
+  -P, --pattern GLOB  only files matching GLOB, and the folders that contain them
+  -I, --ignore GLOB   skip names matching GLOB (repeatable)
+      --no-ignore     include files that .gitignore excludes"
+        return ;;
+      --)              shift; root=$1; break ;;
+      -*)              print -u2 "lt: unknown option $1 (see lt --help)"; return 2 ;;
+      *)               root=$1 ;;
+    esac
+    shift
+  done
+  [[ -n $root ]] || root=.
+  [[ -d $root ]] || { print -u2 -r -- "lt: $root: not a folder"; return 1; }
+  local c_reset c_dim c_bold c_dir c_link c_exec c_r c_w c_x c_other c_green c_blue c_yellow c_red c_cyan
+  _ls_colors
+  _ls_git_load "$root"
+
+  print -r -- "${c_dir}${root}${c_reset}"
+  _lt_walk "$root" "" "" 1
+  local summary
+  (( ndirs == 1 )) && summary="1 directory" || summary="$ndirs directories"
+  if (( ! dirs_only )); then
+    (( nfiles == 1 )) && summary+=", 1 file" || summary+=", $nfiles files"
+  fi
+  print -r -- $'\n'"$summary"
+}

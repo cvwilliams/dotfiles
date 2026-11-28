@@ -124,9 +124,58 @@ no files, and cat's own options (`-n`, `-v`, ...) use the normal `cat`, so
 scripts behave exactly as before. `command cat file` always gives the plain one.
 Files over 512 KB skip the colors to stay fast (`CAT_HIGHLIGHT_MAX_BYTES`).
 
+**eza-style listings: `ll`, `la`** (`functions.zsh`)
+
+`ll` (and `la`, which includes dotfiles) is a long listing in the style of
+[eza](https://github.com/eza-community/eza):
+
+```
+Permissions Size Modified      Git Name
+drwxr-xr-x     - 2 hours ago    -- docs/
+.rw-r--r--   14k 5 minutes ago  -M functions.zsh
+.rwxr-xr-x  2.1k 12 days ago    -- install.sh
+lrwxr-xr-x     - 2 weeks ago    -- vimrc → ~/Projects/dotfiles/vimrc
+.rw-r--r--   312 just now       -N notes.md
+```
+
+- Folders first, then names ignoring case
+- Permissions colored letter by letter: `r` yellow, `w` red, `x` green
+- Sizes in readable units (`312`, `2.1k`, `14k`, `1.3M`), colored by magnitude
+- Relative dates (`just now`, `5 minutes ago`, `3 days ago`), a plain date
+  after six months, colored by age
+- A git column (inside a repo): staged then unstaged state, `N` new, `M`
+  modified, `D` deleted, `R` renamed, `I` ignored; folders show the state of
+  their contents
+- Symlinks show their target; folders, links and executables are colored like `ls`
+- `-t` newest first, `-S` biggest first, `-r` reverse, `--git-ignore` hides
+  ignored files
+
+**A tree-style `lt`** (`functions.zsh`)
+
+`lt` draws a tree like `tree` / `eza --tree`, with folders first, colored
+names and git markers. Inside a repo it skips what `.gitignore` excludes;
+`.git` is always skipped. Long trees page through `less`.
+
+| Option | What it does |
+|---|---|
+| `-L 2` | Only two levels deep |
+| `-a` | Include dotfiles |
+| `-d` | Folders only |
+| `-s` | Sizes (`[2.1k]`); folders show the total of their contents |
+| `-P '*.sh'` | Only matching files, and the folders that contain them |
+| `-I node_modules` | Skip names matching a pattern (repeatable) |
+| `--no-ignore` | Include what `.gitignore` excludes |
+
+It ends with a count, like `tree`: `2 directories, 3 files`.
+
+Both take about 20 ms in a typical folder (100 ms for the 900 entries in
+`/usr/bin`): file details come from zsh's built-in `zstat`, and git runs at most
+twice. Piped output falls back to plain `ls -lh` for `ll`/`la` and an
+uncolored tree for `lt`.
+
 **Aliases** (`aliases.zsh`)
 - Navigation: `..`, `...`, `....`, `dotfiles`
-- Files: colored `ls`/`ll`/`la`, `mkdir -p`, human-readable `df`/`du`, and
+- Files: colored `ls`, `mkdir -p`, human-readable `df`/`du`, and
   `cp`/`mv`/`rm` that ask before overwriting or deleting
 - Shell: `v` (vim), `zshrc`, `vimrc`, `reload`, `path` (one entry per line)
 - macOS: `o` (open in Finder), `cpwd` (copy path), `awake`, `flushdns`,
@@ -280,7 +329,8 @@ status, the as-you-type highlighter colors 20 sample command lines correctly,
 every part of the prompt shows the right thing (git states, stashes, rebase
 progress, repo-relative folders, signal names, shell level, notifications, and
 the transient prompt in a real interactive shell), `git cleanup` removes normally merged
-and squash-merged branches but keeps unmerged ones, the bat-style `cat` draws
+and squash-merged branches but keeps unmerged ones, `ll` shows the right order,
+git states, sizes and dates and `lt` the right tree for every option, the bat-style `cat` draws
 the right layout, colors, options and git markers while leaving pipes and
 cat's own options untouched, Vim starts with no errors, `macos.sh` changes nothing without confirmation, and
 `bootstrap.sh` can clone and set up a fresh home folder.
