@@ -62,7 +62,9 @@ out=$(git cleanup -y)
 # Bad option
 git cleanup --bogus >/dev/null 2>&1 && fail "--bogus was accepted"
 
-# git recent lists branches, most recent first
+# git recent lists branches, most recent first. Give "current" a clearly newer
+# commit, since commits made within the same second would tie.
+GIT_COMMITTER_DATE="2099-01-01T00:00:00" q commit --allow-empty -m newest
 out=$(git recent)
 [[ "$(head -1 <<<"$out")" == *current* ]] || fail "git recent first line: $(head -1 <<<"$out")"
 [[ "$out" == *unmerged* && "$out" == *main* ]] || fail "git recent missing branches: $out"
