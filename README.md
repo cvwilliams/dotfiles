@@ -93,6 +93,36 @@ shows the version that matches your theme.*
 | `serve [port]` | Share this folder at `http://localhost:8000` (this Mac only) |
 | `port <n>` | What's listening on a TCP port |
 | `localip` | This Mac's address on the local network |
+| `vless <file>` | Page through a file (or `cmd \| vless`) in Vim's pager mode, with syntax colors |
+
+**A bat-style `cat`** (`functions.zsh`, `vim/cat-highlight.vim`)
+
+In a terminal, `cat file` looks like [bat](https://github.com/sharkdp/bat),
+built only from what macOS ships with:
+
+- Syntax colors for any language Vim knows (758), in the same light/dark
+  Oceanic colors as Vim, using Vim's own syntax files run headless
+- A header with the file name, line numbers, and git change markers in the
+  margin: `+` added, `~` modified, `_` lines deleted below
+- Pages through `less` only when the file is longer than the screen
+- Binary files get a one-line description instead of garbage; empty files show
+  `<EMPTY>`; folders are listed
+
+| Option | What it does |
+|---|---|
+| `-p`, `--plain` | Colors only, no header, numbers or markers |
+| `-A`, `--show-all` | Show tabs `→`, spaces `·`, line ends `␊` and control characters |
+| `-r`, `--line-range 10:20` | Only those lines (`10:` to the end, `:20` from the start) |
+| `-H`, `--highlight-line 15` | Highlight one line |
+| `--language=json` | Color as a specific language |
+| `-L`, `--list-languages` | List the language names |
+| `--paging=never` | Never page (`always` and `auto` also work) |
+| `cat -` | Read standard input, e.g. `pbpaste \| cat -` |
+
+Anything sent to a pipe or a file (`cat a b > c`, `$(cat file)`), `cat` with
+no files, and cat's own options (`-n`, `-v`, ...) use the normal `cat`, so
+scripts behave exactly as before. `command cat file` always gives the plain one.
+Files over 512 KB skip the colors to stay fast (`CAT_HIGHLIGHT_MAX_BYTES`).
 
 **Aliases** (`aliases.zsh`)
 - Navigation: `..`, `...`, `....`, `dotfiles`
@@ -250,7 +280,9 @@ status, the as-you-type highlighter colors 20 sample command lines correctly,
 every part of the prompt shows the right thing (git states, stashes, rebase
 progress, repo-relative folders, signal names, shell level, notifications, and
 the transient prompt in a real interactive shell), `git cleanup` removes normally merged
-and squash-merged branches but keeps unmerged ones, Vim starts with no errors, `macos.sh` changes nothing without confirmation, and
+and squash-merged branches but keeps unmerged ones, the bat-style `cat` draws
+the right layout, colors, options and git markers while leaving pipes and
+cat's own options untouched, Vim starts with no errors, `macos.sh` changes nothing without confirmation, and
 `bootstrap.sh` can clone and set up a fresh home folder.
 
 GitHub Actions runs these tests on macOS for every push and pull request, along
