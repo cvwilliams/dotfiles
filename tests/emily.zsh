@@ -129,7 +129,26 @@ expect "emily with a search starts filtered" "echo hi" \
 # --- Bundled cheats and the key binding ---------------------------------------------------
 unset EMILY_PATH
 n=$(emily --list 2>&1 | command grep -c '^- ')
-(( n >= 40 )) || fail "bundled cheats" "only $n cheats found"
+(( n >= 180 )) || fail "bundled cheats" "only $n cheats found"
+
+# Every bundled suggestion command runs on its own when its cheat is picked, so
+# each must finish quickly without input. Run them all from an empty folder,
+# with no stdin and a 10 s limit. (Docker is pointed at nothing so OrbStack isn't
+# started; ones asking System Events are skipped to avoid a permission prompt.)
+setopt extended_glob   # for the <name> placeholder pattern below
+_emily_load
+mkdir -p ~/suggest-test
+typeset -i slow=0 ran=0
+for key in ${(k)_em_def}; do
+  src=${_em_def[$key]%% --- *}
+  [[ $src == *osascript* ]] && continue
+  src=${src//<[A-Za-z0-9_]##>/x}   # earlier choices: a placeholder
+  ( cd ~/suggest-test && DOCKER_HOST=unix:///nonexistent \
+      perl -e 'alarm 10; exec @ARGV' zsh -f -c "$src" </dev/null >/dev/null 2>&1 )
+  if (( $? == 142 )); then fail "suggestion took over 10 s" "${key#*:}: $src"; (( slow++ )); fi
+  (( ran++ ))
+done
+(( ran >= 60 )) || fail "suggestion commands checked" "only $ran"
 [[ "$(emily --list 2>&1)" != *"emily:"* ]] || fail "bundled cheats parse cleanly" "$(emily --list 2>&1 | command grep 'emily:')"
 expect "ctrl-g opens emily" '"^G" _emily_widget' "$(bindkey '^G')"
 

@@ -1,0 +1,64 @@
+% files
+
+# Biggest items in this folder
+du -sh * .[^.]* 2>/dev/null | sort -rh | head -<count>
+
+# Free disk space
+df -h /
+
+# Newest files here
+ls -lt | head -<count>
+
+# Count the files in a folder
+find <folder> -type f | wc -l
+
+# Copy a folder with progress, keeping dates and permissions
+rsync -ah --progress <folder>/ <destination>/
+
+# Make a symbolic link
+ln -s <target> <link_name>
+
+# Zip a folder
+zip -r <name>.zip <folder>
+
+# List what's in a zip
+unzip -l <zip>
+
+# Unzip into a folder
+unzip <zip> -d <destination>
+
+# SHA-256 checksum of a file
+shasum -a 256 <file>
+
+# Compare two files, colored
+diff --color -u <file> <other_file>
+
+# Compare two folders (names only)
+diff -rq <folder> <other_folder>
+
+# Find empty folders
+find . -type d -empty -not -path '*/.git/*'
+
+# Delete every .DS_Store below here
+find . -name .DS_Store -type f -delete
+
+# Change the extension of every file here
+for f in *.<from>; do mv -- "$f" "${f%.<from>}.<to>"; done
+
+# Make a file executable
+chmod +x <file>
+
+# Show a file's extended attributes
+xattr -l <file>
+
+# Follow a log file as it grows
+tail -f <log>
+
+$ count: printf '10\n20\n50\n'
+$ folder: ls -d */ 2>/dev/null | sed 's#/$##'
+$ other_folder: ls -d */ 2>/dev/null | sed 's#/$##'
+$ zip: ls | grep -i '\.zip$'
+$ file: ls -p | grep -v /
+$ other_file: ls -p | grep -v /
+$ from: ls -p | grep -v / | grep '\.' | sed 's/.*\.//' | sort -u
+$ log: ls *.log 2>/dev/null

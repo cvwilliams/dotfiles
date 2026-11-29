@@ -57,3 +57,67 @@ $ file: git ls-files 2>/dev/null
 $ changed_file: git diff --name-only 2>/dev/null
 $ staged_file: git diff --cached --name-only 2>/dev/null
 $ stash: git stash list 2>/dev/null --- --column 1 --delimiter ':'
+
+% git
+
+# Tag a release
+git tag -a <tag> -m "<message>"
+
+# Push your tags
+git push --tags
+
+# Throw away local commits and match the remote branch
+git reset --hard origin/<branch>
+
+# Squash the last few commits into one (you write the new message)
+git reset --soft HEAD~<count> && git commit
+
+# Reorder or edit the last few commits
+git rebase -i HEAD~<count>
+
+# Recent positions of HEAD (to find lost work)
+git reflog -<count>
+
+# Bring back a deleted branch from the reflog
+git branch <new_branch> <reflog_commit>
+
+# Start finding the commit that broke something
+git bisect start <bad_commit> <good_commit>
+
+# Check out another branch in a separate folder
+git worktree add ../<folder_name> <branch>
+
+# Remove an extra worktree
+git worktree remove <worktree>
+
+# Track a remote branch
+git branch -u origin/<branch>
+
+# Add a remote
+git remote add <remote_name> <url>
+
+# Change the origin URL
+git remote set-url origin <url>
+
+# Preview deleting untracked files (nothing is deleted)
+git clean -nd
+
+# Files changed in a commit
+git show --name-status <commit>
+
+# Who has made the most commits
+git shortlog -sn --no-merges
+
+# Stop tracking changes to a file on this Mac only
+git update-index --assume-unchanged <file>
+
+$ branch: git branch --format='%(refname:short)' 2>/dev/null
+$ commit: git log --oneline -50 2>/dev/null --- --column 1
+$ bad_commit: git log --oneline -50 2>/dev/null --- --column 1
+$ good_commit: git log --oneline -50 2>/dev/null --- --column 1
+$ file: git ls-files 2>/dev/null
+$ count: printf '2\n3\n5\n10\n'
+$ reflog_commit: git reflog -30 --format='%h %gs' 2>/dev/null --- --column 1
+$ tag: git describe --tags --abbrev=0 2>/dev/null
+$ worktree: git worktree list --porcelain 2>/dev/null | awk '/^worktree / { print $2 }' | tail -n +2
+$ remote_name: printf 'upstream\norigin\n'

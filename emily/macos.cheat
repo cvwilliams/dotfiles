@@ -51,3 +51,61 @@ $ path: ls -A
 $ format: printf 'png\njpeg\nheic\ntiff\n'
 $ image: ls | grep -iE '\.(png|jpe?g|heic|tiff?|gif)$'
 $ pixels: printf '512\n1024\n2048\n'
+
+% macos
+
+# Find files by name with Spotlight
+mdfind -name "<name>"
+
+# Find files containing text with Spotlight, in one folder
+mdfind -onlyin <folder> "<text>"
+
+# Take a screenshot after a delay
+screencapture -T <seconds> <output>.png
+
+# Screenshot one window (click it)
+screencapture -w <output>.png
+
+# Paste the clipboard into a file
+pbpaste > <output>
+
+# Show a notification
+osascript -e 'display notification "<message>" with title "<title>"'
+
+# Set the output volume
+osascript -e 'set volume output volume <percent>'
+
+# List disks
+diskutil list
+
+# Eject a disk
+diskutil eject <disk>
+
+# Make a disk image from a folder
+hdiutil create -srcfolder <folder> <name>.dmg
+
+# Mount a disk image
+hdiutil attach <dmg>
+
+# Check for macOS updates
+softwareupdate -l
+
+# When the last Time Machine backup finished
+tmutil latestbackup
+
+# Start a Time Machine backup now
+tmutil startbackup
+
+# This Mac's name
+scutil --get ComputerName
+
+# Remove a preference setting
+defaults delete <domain> <key>
+
+$ folder: printf '.\n'; ls -d */ 2>/dev/null | sed 's#/$##'
+$ seconds: printf '3\n5\n10\n'
+$ percent: printf '25\n50\n75\n100\n'
+$ disk: diskutil list external 2>/dev/null | awk '/^\/dev\// { print $1 }'
+$ dmg: ls | grep -i '\.dmg$'
+$ domain: defaults domains | tr ',' '\n' | sed 's/^ //'
+$ key: defaults read <domain> 2>/dev/null | awk -F' = ' '/^    [^ (){}]/ { gsub(/^ +|"/, "", $1); print $1 }'

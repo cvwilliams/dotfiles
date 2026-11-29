@@ -1,0 +1,46 @@
+% ssh
+
+# Connect to a host
+ssh <host>
+
+# Run one command on a host
+ssh <host> '<command>'
+
+# Copy a file to a host
+scp <local_file> <host>:<remote_path>
+
+# Copy a file from a host to here
+scp <host>:<remote_path> .
+
+# Preview syncing a folder to a host (nothing is copied)
+rsync -avzn --delete <folder>/ <host>:<remote_path>
+
+# Sync a folder to a host
+rsync -avz --progress <folder>/ <host>:<remote_path>
+
+# Reach a port on a host as if it were local
+ssh -N -L <local_port>:localhost:<remote_port> <host>
+
+# Create a new SSH key
+ssh-keygen -t ed25519 -C "<comment>"
+
+# Add a key to the agent and save its passphrase in the Keychain
+ssh-add --apple-use-keychain ~/.ssh/<key>
+
+# Copy a public key to the clipboard
+pbcopy < ~/.ssh/<public_key>
+
+# Install your public key on a server
+ssh-copy-id -i ~/.ssh/<public_key> <host>
+
+# Forget a host's key (after it was rebuilt)
+ssh-keygen -R <host>
+
+# Show a server's key fingerprint
+ssh-keyscan <host> 2>/dev/null | ssh-keygen -lf -
+
+$ host: awk '/^Host / { for (i = 2; i <= NF; i++) if ($i !~ /[*?]/) print $i }' ~/.ssh/config 2>/dev/null
+$ local_file: ls -p | grep -v /
+$ folder: ls -d */ 2>/dev/null | sed 's#/$##'
+$ key: ls ~/.ssh 2>/dev/null | grep -vE '\.pub$|^(config|known_hosts.*|authorized_keys|agent)$'
+$ public_key: ls ~/.ssh 2>/dev/null | grep '\.pub$'

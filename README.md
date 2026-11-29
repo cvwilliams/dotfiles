@@ -154,8 +154,25 @@ columns of tags, descriptions and commands.
 | `emily --list` | List every cheat |
 | `emily --edit` | Edit your own cheats in `~/.local/share/emily/my.cheat` |
 
-About 50 cheats come with it, for git, macOS, everyday shell tasks and these
-dotfiles. Cheat files use navi's format, so navi cheats work too:
+About 190 cheats come with it, in `emily/`:
+
+| File | Covers | Suggests |
+|---|---|---|
+| `git` | branches, commits, stashes, tags, rebase, reflog, bisect, worktrees, remotes | your branches, recent commits, changed files, stashes |
+| `macos` | preferences, apps, Spotlight, screenshots, disks, Time Machine, notifications | preference domains, running and installed apps, disks |
+| `files` | sizes, copying, links, zip, checksums, comparing, renaming | files and folders here |
+| `text` | sorting, columns, grep, sed, JSON with `jq`, plists | files, JSON files |
+| `network` | IP addresses, DNS, ping, ports, HTTP timing, TLS certificates | network interfaces, apps with connections |
+| `ssh` | connecting, copying, syncing, tunnels, keys | hosts from `~/.ssh/config`, your keys |
+| `processes` | finding, stopping, top CPU and memory, launch agents | running processes, your launch agents |
+| `docker` | containers, logs, shells, images, compose | containers, images, compose services |
+| `dev` | Python venvs, timestamps, UUIDs, hashing, JWTs, encoding | |
+| `shell` | ports, finding files, archives, passwords, renaming | listening ports, folders |
+| `dotfiles` | this repo's own commands | your `z` folders |
+
+Suggestions only ever read (list branches, hosts, containers...), and a test
+runs every one of them to make sure each finishes quickly. Cheat files use
+navi's format, so navi cheats work too:
 
 ```
 % git

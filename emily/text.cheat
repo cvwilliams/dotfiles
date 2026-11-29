@@ -1,0 +1,60 @@
+% text
+
+# Count how often each line appears
+sort <file> | uniq -c | sort -rn
+
+# Remove duplicate lines, keeping the order
+awk '!seen[$0]++' <file>
+
+# Print one column (by number)
+awk '{ print $<n> }' <file>
+
+# Print the last column
+awk '{ print $NF }' <file>
+
+# Print one column of a CSV
+cut -d, -f<n> <file>
+
+# Lines matching a pattern, with line numbers
+grep -n "<pattern>" <file>
+
+# Lines not matching a pattern
+grep -v "<pattern>" <file>
+
+# Search every file below here, skipping .git
+grep -rn --exclude-dir=.git "<pattern>" .
+
+# Replace text in a file (macOS sed)
+sed -i '' 's/<old>/<new>/g' <file>
+
+# Show lines in a range
+sed -n '<start>,<end>p' <file>
+
+# Remove trailing spaces from every line
+sed -i '' 's/[[:space:]]*$//' <file>
+
+# Convert Windows line endings to Unix
+sed -i '' $'s/\r$//' <file>
+
+# Lines, words and characters in a file
+wc <file>
+
+# Convert text to lowercase
+tr '[:upper:]' '[:lower:]' < <file>
+
+# Pretty-print a JSON file
+jq . <json_file>
+
+# Pull one value out of JSON
+jq -r '<path>' <json_file>
+
+# Top-level keys of a JSON file
+jq 'keys' <json_file>
+
+# Convert a plist to JSON
+plutil -convert json -o - <plist> | jq .
+
+$ file: ls -p | grep -v /
+$ json_file: ls | grep -i '\.json$'
+$ plist: ls | grep -i '\.plist$'
+$ n: printf '1\n2\n3\n'
