@@ -102,6 +102,12 @@ out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/
 $out"
 pass "ll, la and lt"
 
+# z: recording, frecency ranking, matching, aging, import (tests/z.zsh)
+out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/z.zsh'" </dev/null 2>&1)" \
+  || fail "z:
+$out"
+pass "z folder jumping"
+
 # --- Vim ----------------------------------------------------------------------
 # Vim needs a terminal to load plugins normally, so run it under script(1)
 # and record any error messages to a file.

@@ -706,3 +706,223 @@ _lt_render() {
   fi
   print -r -- $'\n'"$summary"
 }
+
+# ==============================================================================
+# Z: jump to folders you use often, from anywhere (like zoxide / z)
+# ==============================================================================
+# Every folder change (cd, .., up, z itself) is recorded in $Z_DATA, outside the
+# repo. Folders are ranked by "frecency": visit count, weighted by how recently
+# (x4 within the hour, x2 within the day, x0.5 within the week, x0.25 after).
+# When the counts add up past Z_MAX_SCORE they're all scaled down, so folders
+# you stop using fade out.
+#
+#   z dot          jump to the best folder matching "dot"
+#   z proj dot     words must appear in that order; the last one should be in
+#                  the folder's own name (so "dot" prefers .../dotfiles)
+#   z              list your top folders     z -l word   list matches
+#   z -            previous folder           z -x [dir]  forget a folder
+#   z --import     seed from past `cd /path` commands in your shell history
+#
+# Lowercase words ignore case; any capital makes the match case-sensitive.
+# `cd` itself is unchanged.
+
+: ${Z_DATA:=${XDG_STATE_HOME:-$HOME/.local/state}/zsh/z}
+: ${Z_MAX_SCORE:=9000}
+zmodload zsh/datetime zsh/system zsh/mathfunc 2>/dev/null
+# zsh's built-in mv/chmod/mkdir, under zf_ names only (the normal commands are
+# untouched): this runs on every cd, so it avoids starting any process
+zmodload -F zsh/files b:zf_mv b:zf_chmod b:zf_mkdir 2>/dev/null
+autoload -Uz add-zsh-hook
+
+# The database is one "path|rank|time" line per entry. A cd only appends a
+# "path|1|now" line, so it costs one small write; repeated paths are added up
+# here, when z reads the file, and the file is compacted back to one line per
+# folder (with aging applied) whenever it has grown.
+
+# Read the database into _z_rank / _z_time (path -> value), adding up repeats.
+# Sets _z_dirty when the file should be compacted.
+_z_load() {
+  typeset -gA _z_rank _z_time
+  typeset -g _z_dirty=0
+  _z_rank=() _z_time=()
+  [[ -r $Z_DATA ]] || return 0
+  local -a f=("${(@s:|:)${(@f)"$(<$Z_DATA)"}}")   # every field, three per line
+  local -i i lines=0
+  local p
+  for (( i = 1; i + 2 <= ${#f}; i += 3 )); do
+    p=${f[i]}
+    [[ -n $p ]] || continue
+    (( lines++ ))
+    if (( ${+_z_rank[$p]} )); then
+      _z_rank[$p]=$(( _z_rank[$p] + f[i+1] ))
+      (( f[i+2] > _z_time[$p] )) && _z_time[$p]=${f[i+2]}
+    else
+      _z_rank[$p]=${f[i+1]} _z_time[$p]=${f[i+2]}
+    fi
+  done
+  (( lines > ${#_z_rank} )) && _z_dirty=1
+  # Aging: once the ranks add up past Z_MAX_SCORE, scale them all down
+  local -F total=0 r
+  for r in $_z_rank; do (( total += r )); done
+  if (( total > Z_MAX_SCORE )); then
+    for p in ${(k)_z_rank}; do
+      r=$(( _z_rank[$p] * 0.99 ))
+      if (( r < 1 )); then unset "_z_rank[${(b)p}]" "_z_time[${(b)p}]"
+      else printf -v "_z_rank[$p]" '%.2f' $r; fi
+    done
+    _z_dirty=1
+  fi
+}
+
+# Write it back atomically (temp file + rename), readable only by you
+_z_save() {
+  local tmp="$Z_DATA.$$" p
+  local -a lines
+  for p in ${(k)_z_rank}; do lines+=("$p|${_z_rank[$p]}|${_z_time[$p]}"); done
+  print -rl -- $lines >| "$tmp" && zf_chmod 600 "$tmp" && zf_mv -f "$tmp" "$Z_DATA"
+}
+
+# Run a function while holding a lock, so two shells don't overwrite each other
+_z_locked() {
+  [[ -d ${Z_DATA:h} ]] || zf_mkdir -p "${Z_DATA:h}" 2>/dev/null
+  local -i fd=-1
+  zsystem flock -t 2 -f fd "$Z_DATA.lock" 2>/dev/null
+  "$@"
+  (( fd >= 0 )) && zsystem flock -u $fd 2>/dev/null
+  return 0
+}
+
+# Compact the file to one line per folder (only when reading found repeats)
+_z_compact_now() { _z_load; (( _z_dirty )) && _z_save; return 0; }
+
+# chpwd hook: record the folder we just moved to (not home or /). Appending a
+# short line is a single write, safe alongside other shells without a lock.
+_z_add() {
+  local dir=$PWD   # the path as you navigated it (symlinks kept, like zoxide)
+  [[ $dir == $HOME || $dir == / || $dir == *$'\n'* || $dir == *'|'* ]] && return 0
+  if [[ ! -e $Z_DATA ]]; then
+    [[ -d ${Z_DATA:h} ]] || zf_mkdir -p "${Z_DATA:h}" 2>/dev/null
+    : >> "$Z_DATA" && zf_chmod 600 "$Z_DATA"
+  fi
+  print -r -- "$dir|1|$EPOCHSECONDS" >> "$Z_DATA"
+}
+add-zsh-hook chpwd _z_add
+
+_z_forget_now() {   # remove folders from the database
+  local p
+  _z_load
+  for p in "$@"; do unset "_z_rank[${(b)p}]" "_z_time[${(b)p}]"; done
+  _z_save
+}
+
+# Frecency score of a folder, scaled to an integer for sorting
+_z_score() {
+  local -i age=$(( EPOCHSECONDS - ${_z_time[$1]:-0} ))
+  local -F w=0.25
+  if   (( age < 3600 ));   then w=4
+  elif (( age < 86400 ));  then w=2
+  elif (( age < 604800 )); then w=0.5
+  fi
+  REPLY=$(( ${_z_rank[$1]} * w ))
+}
+
+# Folders matching the words, best first, in reply (missing folders are forgotten)
+_z_matches() {
+  setopt local_options extended_glob
+  _z_load
+  local -a strict loose gone
+  local p flags="(#i)" pat last
+  [[ "$*" == *[[:upper:]]* ]] && flags=""        # smart case
+  if (( $# )); then
+    pat="*${(j:*:)${(@b)@}}*"                     # words in order, glob characters escaped
+    last="*${(b)${@[-1]}}*"
+  else
+    pat="*" last="*"
+  fi
+  for p in ${(k)_z_rank}; do
+    [[ $p == ${~flags}${~pat} ]] || continue
+    if [[ ! -d $p ]]; then gone+=("$p"); continue; fi
+    _z_score "$p"
+    if [[ ${p:t} == ${~flags}${~last} ]]; then strict+=("${(l:12::0:)$(( int(REPLY * 1000) ))} $p")
+    else loose+=("${(l:12::0:)$(( int(REPLY * 1000) ))} $p"); fi
+  done
+  # Forget deleted folders, or at least compact the file if visits piled up
+  if (( ${#gone} )); then _z_locked _z_forget_now "${gone[@]}"
+  elif (( _z_dirty )); then _z_locked _z_compact_now; fi
+  (( ${#strict} )) || strict=("${loose[@]}")
+  reply=("${(@)${(@On)strict}#* }")
+}
+
+_z_list() {
+  local p
+  local -i n=0
+  _z_matches "$@"
+  if (( ! ${#reply} )); then
+    if (( $# )); then
+      print -u2 -r -- "z: no folder matching '$*'"; return 1
+    fi
+    print -r -- "z: no folders yet. They're added as you cd around (or run: z --import)"
+    return 0
+  fi
+  for p in $reply; do
+    _z_score "$p"
+    printf '\e[90m%6.1f\e[0m  %s\n' $REPLY "${p/#$HOME/~}"
+    (( ++n >= 20 && $# == 0 )) && break
+  done
+  return 0   # (the loop's last test would otherwise become the exit status)
+}
+
+_z_import_now() {   # add each existing absolute/~ folder from `cd` lines in history
+  local line arg t
+  local -i added=0
+  _z_load
+  while IFS= read -r line; do
+    t=$EPOCHSECONDS
+    if [[ $line == :\ <->:<->\;* ]]; then           # extended history: ": time:0;command"
+      t=${${line#: }%%:*}; line=${line#*;}
+    fi
+    [[ $line == cd\ * ]] || continue
+    arg=${${line#cd }%% *}
+    arg=${~arg/#\~/$HOME}
+    [[ $arg == /* && -d $arg && ${arg:a} != $HOME ]] || continue
+    arg=${arg:a}
+    _z_rank[$arg]=$(( ${_z_rank[$arg]:-0} + 1 ))
+    (( t > ${_z_time[$arg]:-0} )) && _z_time[$arg]=$t
+    (( added++ ))
+  done < "${HISTFILE:-$HOME/.zsh_history}"
+  _z_save
+  print "z: imported $added visits from ${HISTFILE:-~/.zsh_history}"
+}
+
+z() {
+  case $1 in
+    -)          cd -; return ;;
+    -l|--list)  shift; _z_list "$@"; return ;;
+    -x|--remove)
+      local dir=${${2:-$PWD}:a}
+      _z_locked _z_forget_now "$dir"; return ;;
+    --import)   _z_locked _z_import_now; return ;;
+    -h|--help)
+      print -r -- "z [words]   jump to the best-ranked folder matching the words
+z           list your top folders          z -l [words]  list matches with scores
+z -         previous folder                z -x [dir]    forget a folder (default: this one)
+z --import  add folders from past cd commands in your history"
+      return ;;
+  esac
+  (( $# )) || { _z_list; return; }
+  # A real folder path (or a subfolder of here) just goes there, like cd
+  if (( $# == 1 )) && [[ -d $1 ]]; then cd -- "$1"; return; fi
+  _z_matches "$@"
+  if (( ${#reply} )); then cd -- "${reply[1]}"; return; fi
+  print -u2 -r -- "z: no folder matching '$*' (see z for your folders)"
+  return 1
+}
+
+# Tab completion: the ranked folders matching what's typed so far
+_z_complete() {
+  local -a words_so_far=(${words[2,CURRENT]})
+  _z_matches $words_so_far
+  local -a shown=(${reply/#$HOME/~})
+  compadd -U -Q -V z-folders -- $shown
+}
+(( $+functions[compdef] )) && compdef _z_complete z
