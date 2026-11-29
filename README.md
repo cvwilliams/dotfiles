@@ -124,6 +124,70 @@ no files, and cat's own options (`-n`, `-v`, ...) use the normal `cat`, so
 scripts behave exactly as before. `command cat file` always gives the plain one.
 Files over 512 KB skip the colors to stay fast (`CAT_HIGHLIGHT_MAX_BYTES`).
 
+**emily, an interactive cheat sheet** (`functions.zsh`, `emily/`)
+
+Named for the guide in *Tower of God*, `emily` works like
+[navi](https://github.com/denisidoro/navi). Search your saved commands, and it
+guides you through filling in each `<blank>`, offering real values where it
+can (your branches, running apps, listening ports...). The finished command
+lands on your prompt, ready to review and run. It's laid out like navi: a box
+at the top with the current cheat's description, tags and full command, then
+columns of tags, descriptions and commands.
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ Switch to a branch [git]                                 │
+│ git switch <branch>                                      │
+└──────────────────────────────────────────────────────────┘
+
+> git < 26/53
+> git       Switch to a branch                git switch <branch>
+  git       Create a branch and switch to it  git switch -c <new_branch>
+  dotfiles  Your branches, most recent first  git recent
+```
+
+| Use | What it does |
+|---|---|
+| `emily` / `emily git` | Search all cheats (or start with a search) |
+| **Ctrl-G** | The same while typing: what you've typed is the search, and the result replaces it |
+| `emily --print` | Print the finished command instead (for scripts) |
+| `emily --list` | List every cheat |
+| `emily --edit` | Edit your own cheats in `~/.local/share/emily/my.cheat` |
+
+About 50 cheats come with it, for git, macOS, everyday shell tasks and these
+dotfiles. Cheat files use navi's format, so navi cheats work too:
+
+```
+% git
+
+# Switch to a branch
+git switch <branch>
+
+$ branch: git branch --format='%(refname:short)'
+```
+
+`%` sets tags, `#` describes the next command, `$ blank: command` lists
+suggested values, `;` is a comment and `@ tag` borrows another group's `$`
+lines. A `$` line can end with `--- --column N --delimiter X --header-lines N
+--map CODE --multi --expand --prevent-extra --query X --header X`, and can use
+earlier choices as `<name>` or `$name`. Blanks without a `$` line are typed in.
+Folders in `EMILY_PATH` are searched: this repo's `emily/`, then
+`~/.local/share/emily` for your own.
+
+**`pick`, a fuzzy picker** (`functions.zsh`)
+
+emily is built on `pick`, which also works on its own, like
+[fzf](https://github.com/junegunn/fzf): `git branch | pick`, `vim $(ls | pick)`.
+Type to filter (letters in order, gaps allowed: `fnz` finds `functions.zsh`;
+lowercase ignores case), with the typed letters highlighted. Use ↑/↓ or
+Ctrl-P/Ctrl-N to move, Enter to choose, and Esc to cancel. The current line
+gets a highlight bar, and matches that start earlier rank first. Options:
+`--multi` (Tab marks several), `--custom` (accept what you typed), `--query`,
+`--header`, `--header-lines N`, `--columns N` (show tab-separated fields as
+aligned, colored columns; `--colors cyan,blue,default`), `--detail` (show the
+next field for the current line, under the list or in a box above it with
+`--preview top`).
+
 **Jump to folders with `z`** (`functions.zsh`)
 
 `z` jumps to folders you use often, from anywhere, like
@@ -356,7 +420,8 @@ status, the as-you-type highlighter colors 20 sample command lines correctly,
 every part of the prompt shows the right thing (git states, stashes, rebase
 progress, repo-relative folders, signal names, shell level, notifications, and
 the transient prompt in a real interactive shell), `git cleanup` removes normally merged
-and squash-merged branches but keeps unmerged ones, `z` ranks, matches, ages and
+and squash-merged branches but keeps unmerged ones, `pick` and `emily` choose
+and fill in commands correctly when keys are typed into a real terminal, `z` ranks, matches, ages and
 forgets folders correctly, `ll` shows the right order,
 git states, sizes and dates and `lt` the right tree for every option, the bat-style `cat` draws
 the right layout, colors, options and git markers while leaving pipes and

@@ -108,6 +108,12 @@ out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/
 $out"
 pass "z folder jumping"
 
+# pick and emily, driven by typing keys into a real terminal (tests/emily.zsh)
+out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/emily.zsh'" </dev/null 2>&1)" \
+  || fail "pick / emily:
+$out"
+pass "pick and emily"
+
 # --- Vim ----------------------------------------------------------------------
 # Vim needs a terminal to load plugins normally, so run it under script(1)
 # and record any error messages to a file.

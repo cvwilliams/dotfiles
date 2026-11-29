@@ -926,3 +926,519 @@ _z_complete() {
   compadd -U -Q -V z-folders -- $shown
 }
 (( $+functions[compdef] )) && compdef _z_complete z
+
+# ==============================================================================
+# PICK: a fuzzy picker in plain zsh (like fzf)
+# ==============================================================================
+#   some-command | pick [options]       prints the chosen line(s)
+#   pick [options] -- item item ...     or pick from arguments
+#
+# Type to filter: letters in order, gaps allowed (fnz finds functions.zsh);
+# lowercase ignores case, a capital makes it exact. Lines containing what you
+# typed as one piece come first, earliest match first. ↑/↓ or Ctrl-P/Ctrl-N
+# (Ctrl-K/Ctrl-J) move, Enter chooses, Esc / Ctrl-C / Ctrl-G cancel (status 130).
+#
+#   --query TEXT       start with TEXT typed       --prompt TEXT   (default "> ")
+#   --header TEXT      a line above the list       --header-lines N  first N lines are a header
+#   --multi            Tab marks lines; Enter prints every marked line
+#   --custom           accept what you typed: Enter when nothing matches, or Ctrl-Y
+#   --columns N        lines are tab-separated; the first N fields are shown as
+#                      aligned columns (cyan, blue, then normal; see --colors)
+#   --colors LIST      column colors, e.g. cyan,blue,default
+#   --detail           show the next tab-separated field for the current line:
+#                      under the list, or in a box above it with --preview top
+#                      (\x1f in it starts a new line). The whole line is printed.
+pick() {
+  setopt local_options extended_glob no_nomatch
+  local query="" header="" prompt="> " position=bottom colorspec="cyan,blue,default"
+  local -i hlines=0 multi=0 custom=0 detail=0 ncols=0
+  while (( $# )); do
+    case $1 in
+      --query)        query=$2; shift ;;
+      --query=*)      query=${1#*=} ;;
+      --header)       header=$2; shift ;;
+      --header=*)     header=${1#*=} ;;
+      --header-lines) hlines=$2; shift ;;
+      --prompt)       prompt=$2; shift ;;
+      --multi)        multi=1 ;;
+      --custom)       custom=1 ;;
+      --detail)       detail=1 ;;
+      --columns)      ncols=$2; shift ;;
+      --colors)       colorspec=$2; shift ;;
+      --preview)      position=$2; shift ;;
+      --)             shift; break ;;
+      -h|--help)      print -r -- "usage: some-command | pick [--query T] [--header T] [--header-lines N] [--multi] [--custom] [--columns N] [--colors LIST] [--detail] [--preview top|bottom]"; return 0 ;;
+      *)              break ;;
+    esac
+    shift
+  done
+
+  # (all locals declared up front: re-declaring an existing one prints its value)
+  local -a all heads shown details fields colw colmax colcolor matches out strong weak cells dlines
+  local -A cell marked
+  local -i i k n idx cur=1 top=1 rows width ok=0 dmax=1 tty avail used cap
+  local line key k2 k3 flags pat sub lq lt screen stty_saved bar row gut d plain c
+  if (( $# )); then all=("$@")
+  elif [[ ! -t 0 ]]; then all=("${(@f)$(command cat)}")
+  fi
+  (( hlines )) && { heads=("${(@)all[1,hlines]}"); all=("${(@)all[hlines+1,-1]}"); }
+
+  # Split each line into what's matched, its columns, and its detail
+  local -A named=(default 39 cyan 36 blue 34 green 32 yellow 33 magenta 35 red 31 grey 90)
+  for c in ${(s:,:)colorspec}; do colcolor+=($'\e['"${named[$c]:-39}m"); done
+  for (( i = 1; i <= ${#all}; i++ )); do
+    if (( ncols )); then
+      fields=("${(@ps:\t:)all[i]}")
+      for (( k = 1; k <= ncols; k++ )); do
+        cell[$i:$k]=${fields[k]}
+        (( ${#fields[k]} > ${colmax[k]:-0} )) && colmax[k]=${#fields[k]}
+      done
+      shown+=("${(j:  :)${(@)fields[1,ncols]}}")
+      details+=("${fields[ncols+1]}")
+    elif (( detail )); then
+      shown+=("${all[i]%%$'\t'*}")
+      d=${all[i]}; [[ $d == *$'\t'* ]] && d=${${d#*$'\t'}%%$'\t'*} || d=""
+      details+=("$d")
+    else
+      shown+=("${all[i]}")
+    fi
+    if (( detail )); then   # the preview keeps one height, so the list doesn't jump
+      dlines=("${(@ps:\x1f:)details[i]}")
+      (( ${#dlines} > dmax )) && dmax=${#dlines}
+    fi
+  done
+  (( dmax > 4 )) && dmax=4
+
+  # The current-row bar and gutter: the vimrc's CursorLine color for the appearance
+  bar=$'\e[48;2;52;61;70m'
+  [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null)" == Dark ]] || bar=$'\e[48;2;216;222;231m'
+
+  # Draw on the terminal itself, so pick works in the middle of a pipeline
+  exec {tty}<>/dev/tty || return 1
+  stty_saved=$(stty -g <&$tty)
+  # Raw-ish input: no echo, keys one at a time, Enter (\r) distinct from
+  # Ctrl-J (\n), Ctrl-C delivered as a key instead of a signal
+  stty -echo -icanon -icrnl -isig min 1 time 0 <&$tty
+  print -n -u $tty $'\e[?1049h\e[?25l'   # alternate screen, hidden cursor
+  {
+    while :; do
+      # --- filter: substring matches first (earliest first), then letters-in-order
+      matches=()
+      flags="(#i)"; [[ $query == *[[:upper:]]* ]] && flags=""
+      if [[ -z $query ]]; then
+        (( ${#all} )) && matches=({1..${#all}})
+      else
+        sub="*${(b)query}*"
+        pat="*${(j:*:)${(@b)${(s::)query}}}*"
+        strong=() weak=()
+        lq=$query; [[ -n $flags ]] && lq=${(L)query}
+        for (( i = 1; i <= ${#shown}; i++ )); do
+          if [[ ${shown[i]} == ${~flags}${~sub} ]]; then
+            lt=${shown[i]}; [[ -n $flags ]] && lt=${(L)lt}
+            strong+=("${(l:6::0:)${lt[(i)${(b)lq}]}}${(l:6::0:)i}")
+          elif [[ ${shown[i]} == ${~flags}${~pat} ]]; then weak+=($i); fi
+        done
+        matches=(${${(o)strong}#??????} $weak)
+        matches=(${matches##0#})   # drop the padding zeros
+      fi
+      (( cur > ${#matches} )) && cur=${#matches}
+      (( cur < 1 )) && cur=1
+
+      # --- layout
+      width=$(( COLUMNS > 20 ? COLUMNS : 80 ))
+      rows=$(( LINES - 1 - ${#heads} - (${#header} ? 1 : 0) ))
+      if (( detail )); then
+        if [[ $position == top ]]; then (( rows -= dmax + 3 )); else (( rows -= dmax + 1 )); fi
+      fi
+      (( rows < 3 )) && rows=3
+      (( cur < top )) && top=$cur
+      (( cur >= top + rows )) && top=$(( cur - rows + 1 ))
+      if (( ncols )); then   # column widths: first ~22%, middle ones share ~40%, last gets the rest
+        colw=()
+        avail=$(( width - 3 - 2 * (ncols - 1) )) used=0
+        for (( k = 1; k < ncols; k++ )); do
+          if (( k == 1 )); then cap=$(( avail * 22 / 100 )); else cap=$(( avail * 40 / 100 / (ncols - 1 > 1 ? ncols - 2 : 1) )); fi
+          (( cap < 6 )) && cap=6
+          colw[k]=$(( colmax[k] < cap ? colmax[k] : cap ))
+          (( used += colw[k] + 2 ))
+        done
+        colw[ncols]=$(( avail + 2 * (ncols - 1) - used ))
+      fi
+
+      # --- draw
+      screen=$'\e[H\e[J'
+      if (( detail )) && [[ $position == top ]]; then
+        screen+=$'\e[90m┌'"${(l:width-2::─:)}"$'┐\e[0m\n'
+        dlines=()
+        (( ${#matches} )) && dlines=("${(@ps:\x1f:)details[matches[cur]]}")
+        for (( k = 1; k <= dmax; k++ )); do
+          _pick_cut "${dlines[k]}" $(( width - 4 ))
+          screen+=$'\e[90m│\e[0m '"${REPLY}"$'\e[0m'"${(l:width-4-REPLY_WIDTH:: :)}"$' \e[90m│\e[0m\n'
+        done
+        screen+=$'\e[90m└'"${(l:width-2::─:)}"$'┘\e[0m\n\n'
+      fi
+      screen+=$'\e[1;34m'"${prompt}"$'\e[0m'"${query}"$'\e[7m \e[0m \e[90m<\e[0m \e[33m'"${#matches}/${#all}"$'\e[0m\n'
+      [[ -n $header ]] && screen+=$'\e[90m'"${header}"$'\e[0m\n'
+      for line in "${heads[@]}"; do screen+=$'\e[1m'"${line[1,width]}"$'\e[0m\n'; done
+      for (( n = top; n < top + rows && n <= ${#matches}; n++ )); do
+        idx=${matches[n]}
+        _pick_qi=1 _pick_done=0
+        sub=0; [[ -n $query && ${shown[idx]} == ${~flags}*${(b)query}* ]] && sub=1
+        row=""
+        if (( ncols )); then
+          for (( k = 1; k <= ncols; k++ )); do
+            _pick_fit "${cell[$idx:$k]}" ${colw[k]} $(( k < ncols ))
+            _pick_hl "$REPLY" "$query" "$flags" $sub "${colcolor[k]:-$'\e[39m'}"
+            row+="${colcolor[k]:-$'\e[39m'}${REPLY}"$'\e[39m'
+            (( k < ncols )) && row+="  "
+          done
+        else
+          _pick_fit "${shown[idx]}" $(( width - 3 )) 0
+          _pick_hl "$REPLY" "$query" "$flags" $sub $'\e[39m'
+          row=$REPLY
+        fi
+        gut=" "
+        (( ${+marked[$idx]} )) && gut=$'\e[35m•\e[39m'
+        if (( n == cur )); then
+          screen+="${bar}"$'\e[1;35m>\e[22;39m'" "$'\e[1m'"${row}"$'\e[K\e[0m\n'
+        else
+          screen+="${bar}${gut}"$'\e[49m'" ${row}"$'\e[0m\n'
+        fi
+      done
+      if (( detail )) && [[ $position != top ]] && (( ${#matches} )); then
+        screen+=$'\e[90m'"${(l:width::─:)}"$'\e[0m\n'
+        dlines=("${(@ps:\x1f:)details[matches[cur]]}")
+        for (( k = 1; k <= dmax && k <= ${#dlines}; k++ )); do
+          _pick_cut "${dlines[k]}" $width; screen+="${REPLY}"$'\e[0m\n'
+        done
+      fi
+      print -rn -u $tty -- "$screen"
+
+      # --- keys
+      read -rsk1 -u $tty key || break
+      case $key in
+        $'\r') # Enter
+          if (( multi && ${#marked} )); then
+            for i in ${(onk)marked}; do out+=("${all[i]}"); done; ok=1; break
+          elif (( ${#matches} )); then out=("${all[matches[cur]]}"); ok=1; break
+          elif (( custom )) && [[ -n $query ]]; then out=("$query"); ok=1; break
+          fi ;;
+        $'\x19') # Ctrl-Y: use what was typed
+          (( custom )) && [[ -n $query ]] && { out=("$query"); ok=1; break; } ;;
+        $'\e')
+          k2="" k3=""
+          read -rsk1 -t 0.03 -u $tty k2
+          if [[ $k2 == '[' || $k2 == O ]]; then
+            read -rsk1 -t 0.03 -u $tty k3
+            case $k3 in A) (( cur-- )) ;; B) (( cur++ )) ;; esac
+          elif [[ -z $k2 ]]; then break   # Esc on its own
+          fi ;;
+        $'\x03'|$'\x07') break ;;                 # Ctrl-C, Ctrl-G
+        $'\x10'|$'\x0b') (( cur-- )) ;;           # Ctrl-P, Ctrl-K
+        $'\x0e'|$'\n')   (( cur++ )) ;;           # Ctrl-N, Ctrl-J
+        $'\t')                                    # Tab: mark and move down
+          if (( multi && ${#matches} )); then
+            idx=${matches[cur]}
+            if (( ${+marked[$idx]} )); then unset "marked[$idx]"; else marked[$idx]=1; fi
+            (( cur++ ))
+          fi ;;
+        $'\x7f'|$'\b') query=${query[1,-2]}; cur=1 ;;   # Backspace
+        $'\x15') query=""; cur=1 ;;                     # Ctrl-U
+        $'\x17') query=${query% *}; [[ $query != *' '* ]] && query=""; cur=1 ;;  # Ctrl-W
+        *) [[ $key == [[:print:]] ]] && { query+=$key; cur=1; } ;;
+      esac
+    done
+  } always {
+    print -n -u $tty $'\e[?25h\e[?1049l'   # restore the screen and cursor
+    stty "$stty_saved" <&$tty
+    exec {tty}>&-
+  }
+  (( ok )) || return 130
+  print -rl -- "${out[@]}"
+}
+
+# Fit text to a width: cut with … when too long, pad with spaces if asked
+_pick_fit() {   # _pick_fit <text> <width> <pad 0/1>
+  local t=$1
+  local -i w=$2
+  if (( ${#t} > w )); then t="${t[1,w-1]}…"
+  elif (( $3 )); then t=${(r:w:)t}; fi
+  REPLY=$t
+}
+
+# Cut text that may contain color codes to a visible width (REPLY_WIDTH = visible length)
+_pick_cut() {   # _pick_cut <text> <width>
+  setopt local_options extended_glob
+  local t=$1 plain=${1//$'\e'\[[0-9;]#m/}
+  if (( ${#plain} > $2 )); then t="${plain[1,$2-1]}…"; plain=$t; fi
+  REPLY=$t REPLY_WIDTH=${#plain}
+}
+
+# Highlight the typed letters in one piece of a line. A query typed as one
+# piece is highlighted where it first appears (_pick_done), otherwise letters
+# are highlighted in order, carrying on across columns (_pick_qi).
+_pick_hl() {   # _pick_hl <text> <query> <case flags> <substring 0/1> <color to return to>
+  local text=$1 q=$2 back=$5 lt lq out="" ch
+  local -i at ti
+  if [[ -z $q ]]; then REPLY=$text; return; fi
+  lt=$text lq=$q
+  [[ -n $3 ]] && { lt=${(L)text}; lq=${(L)q}; }
+  if (( $4 )); then
+    REPLY=$text
+    (( _pick_done )) && return
+    at=${lt[(i)${(b)lq}]}
+    if (( at <= ${#text} )) && [[ ${lt[at,at+${#q}-1]} == $lq ]]; then
+      REPLY="${text[1,at-1]}"$'\e[33m'"${text[at,at+${#q}-1]}${back}${text[at+${#q},-1]}"
+      _pick_done=1
+    fi
+    return
+  fi
+  for (( ti = 1; ti <= ${#text}; ti++ )); do
+    ch=${text[ti]}
+    if (( _pick_qi <= ${#q} )) && [[ ${lt[ti]} == ${lq[_pick_qi]} ]]; then
+      out+=$'\e[33m'"$ch${back}"; (( _pick_qi++ ))
+    else
+      out+=$ch
+    fi
+  done
+  REPLY=$out
+}
+
+# ==============================================================================
+# EMILY: an interactive cheat sheet (like navi), named for Tower of God's guide
+# ==============================================================================
+# Commands live in .cheat files with <blanks>; emily lets you search them, then
+# guides you through filling in each blank (offering real values where a cheat
+# says how to list them) and puts the finished command on your prompt to
+# review and run. Ctrl-G does the same from the middle of typing.
+#
+#   emily [search]      choose a cheat; the result lands on your next prompt
+#   emily --print [s]   print the result instead (for scripts)
+#   emily --list        list every cheat          emily --edit   your own cheats
+#   Ctrl-G              choose a cheat and insert it at the prompt
+#
+# Cheat files use navi's format, so navi cheats work as-is:
+#   % tags, for, the, cheats, below
+#   # Description of the next command
+#   git checkout <branch>
+#   $ branch: git branch --format='%(refname:short)'
+#   ; comments are ignored     @ tag   borrow another group's $ definitions
+# After "---" a $ line may add: --column N, --delimiter REGEX, --header-lines N,
+# --map CODE, --multi, --expand, --prevent-extra, --query TEXT, --header TEXT.
+# A $ command can use earlier choices as <name> or $name. Blanks without a $
+# line are typed in.
+#
+# Cheats are read from EMILY_PATH (colon-separated folders): the repo's emily/
+# folder, then ~/.local/share/emily for your own.
+
+typeset -g _emily_default_path="$_DOTFILES_DIR/emily:${XDG_DATA_HOME:-$HOME/.local/share}/emily"
+_emily_dirs() { reply=(${(s.:.)${EMILY_PATH:-$_emily_default_path}}); }   # default whenever unset
+
+# Parse every cheat file into _em_* arrays (one entry per cheat)
+_emily_load() {
+  typeset -ga _em_desc _em_cmd _em_tags _em_group
+  typeset -gA _em_def _em_gtags _em_gext
+  _em_desc=() _em_cmd=() _em_tags=() _em_group=() _em_def=() _em_gtags=() _em_gext=()
+  local dir file line desc cmd tags def name   # (declared once: re-declaring prints)
+  local -i gid=0 incont=0
+  _emily_dirs; for dir in $reply; do
+    for file in $dir/*.cheat(N); do
+      (( gid++ )); tags="" desc="" cmd="" incont=0
+      _em_gtags[$gid]=""
+      while IFS= read -r line || [[ -n $line ]]; do
+        if (( incont )); then                      # continuation of a multi-line command
+          cmd+=$'\n'"$line"
+          [[ $line == *\\ ]] || incont=0
+          continue
+        fi
+        case $line in
+          '%'*) _emily_flush; (( gid++ )); tags=${${line#%}## }; _em_gtags[$gid]=$tags ;;
+          '#'*) _emily_flush; desc=${${line#\#}## } ;;
+          ';'*|'```'*) ;;
+          '$'*) _emily_flush
+                def=${${line#\$}## }
+                name=${def%%:*}; name=${name// /}
+                _em_def[$gid:$name]=${${def#*:}## } ;;
+          '@'*) _em_gext[$gid]=${${line#@}## } ;;
+          '')   _emily_flush ;;
+          *)    if [[ -n $cmd ]]; then cmd+=$'\n'"$line"; else cmd=$line; fi
+                [[ $line == *\\ ]] && incont=1 ;;
+        esac
+      done < "$file"
+      _emily_flush
+    done
+  done
+}
+
+# Store the command collected so far as a cheat (uses the parser's locals)
+_emily_flush() {
+  [[ -n $cmd ]] || return 0
+  _em_desc+=("${desc:-${cmd%%$'\n'*}}") _em_cmd+=("$cmd") _em_tags+=("$tags") _em_group+=($gid)
+  desc="" cmd=""
+}
+
+# The $ definition of a blank for a cheat's group, or one it extends with @
+_emily_def() {   # _emily_def <group> <name> -> REPLY ("" if none)
+  REPLY=${_em_def[$1:$2]}
+  [[ -n $REPLY ]] && return 0
+  local want g t
+  for want in ${(s:,:)_em_gext[$1]}; do
+    want=${want// /}
+    for g in ${(k)_em_gtags}; do
+      for t in ${(s:,:)_em_gtags[$g]}; do
+        if [[ ${t// /} == $want && -n ${_em_def[$g:$2]} ]]; then REPLY=${_em_def[$g:$2]}; return 0; fi
+      done
+    done
+  done
+  REPLY=""
+}
+
+# Choose a cheat and fill in its blanks; the finished command goes in REPLY
+_emily_choose() {   # _emily_choose [search words]
+  _emily_load
+  if (( ! ${#_em_cmd} )); then
+    print -u2 "emily: no cheats found in ${${EMILY_PATH:-$_emily_default_path}//:/, }"; return 1
+  fi
+  local -a items
+  local -i i
+  for (( i = 1; i <= ${#_em_cmd}; i++ )); do
+    # Laid out like navi: columns of tags, description and command (all
+    # searchable, tags first so "git" ranks git cheats first), and a box above
+    # the list with the description, [tags] and the whole command
+    items+=("${_em_tags[i]}"$'\t'"${_em_desc[i]}"$'\t'"${_em_cmd[i]//$'\n'/ ⏎ }"$'\t'$'\e[34m'"${_em_desc[i]}"$'\e[36m'" [${_em_tags[i]}]"$'\e[0m\x1f'"${_em_cmd[i]//$'\n'/$'\x1f'}"$'\t'"$i")
+  done
+  local chosen
+  chosen=$(pick --columns 3 --detail --preview top --query "$*" -- "${items[@]}") || return 130
+  i=${chosen##*$'\t'}
+  local cmd=${_em_cmd[i]} gid=${_em_group[i]}
+
+  # The blanks, in order of first appearance
+  local -a blanks
+  local rest=$cmd b
+  while [[ $rest =~ '<([A-Za-z0-9_]+)>' ]]; do
+    b=${match[1]}
+    (( ${blanks[(Ie)$b]} )) || blanks+=($b)
+    rest=${rest#*<$b>}
+  done
+
+  local -A value
+  local def src opts val col delim hl map query header out shown k run
+  local -a words picked cut mapped
+  local -i w
+  local -i multi expand prevent
+  local -a cands pickopts
+  for b in $blanks; do
+    _emily_def $gid $b; def=$REPLY
+    src=${def%% --- *} opts=""
+    [[ $def == *' --- '* ]] && opts=${def#* --- }
+    col="" delim="" hl=0 map="" query="" header="" multi=0 expand=0 prevent=0
+    words=("${(@Q)${(z)opts}}")
+    for (( w = 1; w <= ${#words}; w++ )); do
+      case ${words[w]} in
+        --column)        col=${words[w+1]}; (( w++ )) ;;
+        --delimiter)     delim=${words[w+1]}; (( w++ )) ;;
+        --header-lines)  hl=${words[w+1]}; (( w++ )) ;;
+        --map)           map=${words[w+1]}; (( w++ )) ;;
+        --query)         query=${words[w+1]}; (( w++ )) ;;
+        --header)        header=${words[w+1]}; (( w++ )) ;;
+        --multi)         multi=1 ;;
+        --expand)        expand=1 ;;
+        --prevent-extra) prevent=1 ;;
+        --preview|--preview-window|--fzf-overrides|--filter) (( w++ )) ;;  # fzf-only: ignored
+      esac
+    done
+
+    # The command so far, with this blank marked, as the picker's header
+    shown=$cmd
+    for k in ${(k)value}; do shown=${shown//<$k>/${value[$k]}}; done
+    shown=${shown//<$b>/$'\e[1;33m'"<$b>"$'\e[0;90m'}
+    pickopts=(--prompt "$b> " --header "${shown//$'\n'/ ⏎ }${header:+  ($header)}" --query "$query")
+    (( hl )) && pickopts+=(--header-lines $hl)
+    (( multi )) && pickopts+=(--multi)
+    (( prevent )) || pickopts+=(--custom)
+
+    cands=()
+    if [[ -n $src ]]; then
+      # Earlier choices are available as <name> and as $name
+      run=$src
+      for k in ${(k)value}; do run=${run//<$k>/${value[$k]}}; done
+      cands=("${(@f)$(
+        for k in ${(k)value}; do typeset -x "$k=${value[$k]}"; done
+        eval "$run" 2>/dev/null
+      )}")
+      cands=(${cands:#})
+    fi
+    if (( ${#cands} )); then
+      out=$(pick "${pickopts[@]}" -- "${cands[@]}") || return 130
+    else
+      # nothing to choose from: type the value (without the list-only options)
+      out=$(pick --prompt "$b> " --header "${pickopts[4]}" --query "$query" --custom) || return 130
+    fi
+
+    # Column, map, and joining several choices
+    picked=("${(@f)out}")
+    if [[ -n $col ]]; then
+      cut=()
+      for val in $picked; do
+        cut+=("$(print -r -- "$val" | awk -F "${delim:- }" -v c="$col" '{ gsub(/^[ \t]+/, ""); print $c }')")
+      done
+      picked=("${cut[@]}")
+    fi
+    if [[ -n $map ]]; then
+      mapped=()
+      for val in $picked; do mapped+=("$(print -r -- "$val" | eval "$map")"); done
+      picked=("${mapped[@]}")
+    fi
+    if (( expand )); then local -a quoted=(); for val in $picked; do quoted+=("\"$val\""); done; value[$b]=${(j: :)quoted}
+    else value[$b]="${(j: :)picked}"; fi
+  done
+
+  for b in $blanks; do cmd=${cmd//<$b>/${value[$b]}}; done
+  REPLY=$cmd
+}
+
+emily() {
+  local mode=prompt dir file
+  case $1 in
+    --print)   mode=print; shift ;;
+    --list)
+      _emily_load
+      local -i i
+      for (( i = 1; i <= ${#_em_cmd}; i++ )); do
+        print -r -- "- ${_em_desc[i]}${_em_tags[i]:+   (${_em_tags[i]})}"
+        print -r -- "    ${_em_cmd[i]//$'\n'/$'\n'    }"
+      done
+      return 0 ;;
+    --path)    _emily_dirs; print -l -- $reply; return 0 ;;
+    --edit)
+      _emily_dirs; dir=${reply[-1]} file=$dir/my.cheat
+      [[ -d $dir ]] || mkdir -p "$dir"
+      [[ -e $file ]] || print -r -- $'% mine\n\n# Example: say hello to someone\necho "hello <name>"\n$ name: printf \'world\\nthere\\n\'' > "$file"
+      ${EDITOR:-vim} "$file"; return ;;
+    -h|--help)
+      print -r -- "emily [search]       choose a cheat and fill in its blanks; the command lands on your prompt
+emily --print [s]    print the finished command instead
+emily --list         list every cheat
+emily --edit         edit your own cheats (the last folder in emily --path)
+emily --path         where cheats are read from
+Ctrl-G               the same, inserting the command where you're typing"
+      return 0 ;;
+  esac
+  _emily_choose "$@" || return
+  if [[ $mode == print ]]; then print -r -- "$REPLY"
+  else print -z -- "$REPLY"; fi   # onto the next prompt, ready to review and run
+}
+
+# Ctrl-G: choose a cheat, using what's typed so far as the search, and put the
+# result on the command line
+_emily_widget() {
+  local REPLY
+  zle -I
+  if _emily_choose $BUFFER </dev/tty; then
+    BUFFER=$REPLY
+    CURSOR=${#BUFFER}
+  fi
+  zle reset-prompt
+}
+zle -N _emily_widget
+bindkey '^G' _emily_widget

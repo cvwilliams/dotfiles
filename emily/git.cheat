@@ -1,0 +1,59 @@
+% git
+
+# Switch to a branch
+git switch <branch>
+
+# Create a branch and switch to it
+git switch -c <new_branch>
+
+# Delete a local branch
+git branch -d <branch>
+
+# Show what changed in a commit
+git show <commit>
+
+# Copy a commit onto this branch
+git cherry-pick <commit>
+
+# Undo a pushed commit with a new commit that reverses it
+git revert <commit>
+
+# Rebase this branch onto another
+git rebase <branch>
+
+# History of one file, with its changes
+git log --follow -p -- <file>
+
+# Who last changed each line of a file
+git blame <file>
+
+# Throw away unstaged changes to a file
+git restore -- <changed_file>
+
+# Unstage a file (keep the changes)
+git restore --staged -- <staged_file>
+
+# Stash changes with a message
+git stash push -m "<message>"
+
+# Apply a stash and keep it in the list
+git stash apply <stash>
+
+# Show what's in a stash
+git stash show -p <stash>
+
+# Compare this branch with another
+git diff <branch>...HEAD --stat
+
+# Find commits whose message mentions a word
+git log --oneline --grep="<word>"
+
+# Find the commit that added or removed some text
+git log -S "<text>" --oneline
+
+$ branch: git branch --format='%(refname:short)' 2>/dev/null
+$ commit: git log --oneline -50 2>/dev/null --- --column 1
+$ file: git ls-files 2>/dev/null
+$ changed_file: git diff --name-only 2>/dev/null
+$ staged_file: git diff --cached --name-only 2>/dev/null
+$ stash: git stash list 2>/dev/null --- --column 1 --delimiter ':'

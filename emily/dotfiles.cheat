@@ -1,0 +1,34 @@
+% dotfiles
+
+# Jump to a folder you've visited
+z <words>
+
+# Long listing with git status, newest first
+ll -t <folder>
+
+# Tree of a folder, a few levels deep
+lt -L <levels> <folder>
+
+# Show part of a file with syntax colors
+cat --line-range <range> <file>
+
+# Delete local branches already merged into main
+git cleanup
+
+# Your branches, most recent first
+git recent
+
+# Re-link the dotfiles into your home folder
+~/Projects/dotfiles/install.sh
+
+# Run the dotfiles smoke tests
+~/Projects/dotfiles/tests/smoke.sh
+
+# Apply the macOS preferences
+~/Projects/dotfiles/macos.sh
+
+$ words: z 2>/dev/null | awk '{ print $2 }' | xargs -n1 basename 2>/dev/null
+$ folder: printf '.\n'; ls -d */ 2>/dev/null | sed 's#/$##'
+$ levels: printf '1\n2\n3\n'
+$ range: printf '1:40\n1:\n'
+$ file: ls -p | grep -v /
