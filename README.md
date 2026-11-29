@@ -124,6 +124,33 @@ no files, and cat's own options (`-n`, `-v`, ...) use the normal `cat`, so
 scripts behave exactly as before. `command cat file` always gives the plain one.
 Files over 512 KB skip the colors to stay fast (`CAT_HIGHLIGHT_MAX_BYTES`).
 
+**Jump to folders with `z`** (`functions.zsh`)
+
+`z` jumps to folders you use often, from anywhere, like
+[zoxide](https://github.com/ajeetdsouza/zoxide). Every folder change is
+recorded (by `cd`, `..`, `up`, typing a folder name, or `z` itself), and
+folders are ranked by *frecency*: how often you visit, weighted by how
+recently.
+
+| Command | What it does |
+|---|---|
+| `z dot` | Jump to the best folder matching `dot`, e.g. `~/Projects/dotfiles` |
+| `z proj dot` | Words must appear in that order; the last one should be in the folder's own name |
+| `z` | List your top folders with their scores |
+| `z -l word` | List the matches |
+| `z -` | Back to the previous folder |
+| `z -x [folder]` | Forget a folder (default: the current one) |
+| `z --import` | Seed it from past `cd /path` commands in your shell history |
+
+Lowercase words ignore case; a capital makes the match case-sensitive. Tab
+completes `z` with the ranked matches. A path to a real folder (`z ~/Downloads`)
+just goes there. Deleted folders are forgotten automatically, and folders you
+stop visiting slowly fade.
+
+`cd` itself is unchanged. Recording a visit only appends one line to
+`~/.local/state/zsh/z` (about 0.1 ms per `cd`); the file is tidied up when you
+run `z`. It stays on your Mac, outside this repo, readable only by you.
+
 **eza-style listings: `ll`, `la`** (`functions.zsh`)
 
 `ll` (and `la`, which includes dotfiles) is a long listing in the style of
@@ -329,7 +356,8 @@ status, the as-you-type highlighter colors 20 sample command lines correctly,
 every part of the prompt shows the right thing (git states, stashes, rebase
 progress, repo-relative folders, signal names, shell level, notifications, and
 the transient prompt in a real interactive shell), `git cleanup` removes normally merged
-and squash-merged branches but keeps unmerged ones, `ll` shows the right order,
+and squash-merged branches but keeps unmerged ones, `z` ranks, matches, ages and
+forgets folders correctly, `ll` shows the right order,
 git states, sizes and dates and `lt` the right tree for every option, the bat-style `cat` draws
 the right layout, colors, options and git markers while leaving pipes and
 cat's own options untouched, Vim starts with no errors, `macos.sh` changes nothing without confirmation, and
