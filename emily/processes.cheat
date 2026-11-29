@@ -1,0 +1,39 @@
+% processes
+
+# Find processes by name
+pgrep -fl <name>
+
+# Stop processes by name
+pkill -f <name>
+
+# Stop a process
+kill <pid>
+
+# Force a process to stop
+kill -9 <pid>
+
+# What's using the most CPU
+ps -axo pid,pcpu,pmem,comm -r | head -<count>
+
+# What's using the most memory
+ps -axo pid,pcpu,pmem,comm -m | head -<count>
+
+# Which processes have a file open
+lsof <file>
+
+# Run a command that keeps going after the terminal closes
+nohup <command> > <log> 2>&1 &
+
+# Time how long a command takes
+time <command>
+
+# Your launch agents and daemons (not Apple's)
+launchctl list | awk 'NR == 1 || $3 !~ /^com\.apple\./'
+
+# Restart a launch agent
+launchctl kickstart -k gui/$(id -u)/<agent>
+
+$ pid: ps -axo pid=,comm= | awk '{ n = $2; sub(".*/", "", n); print $1 "  " n }' --- --column 1
+$ count: printf '10\n20\n'
+$ file: ls -p | grep -v /
+$ agent: launchctl list | awk 'NR > 1 && $3 !~ /^com\.apple\./ { print $3 }'

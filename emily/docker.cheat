@@ -1,0 +1,52 @@
+% docker
+
+# Running containers
+docker ps
+
+# All containers, including stopped ones
+docker ps -a
+
+# Follow a container's logs
+docker logs -f --tail <lines> <container>
+
+# Open a shell inside a container
+docker exec -it <container> sh
+
+# Stop a container
+docker stop <container>
+
+# Remove a stopped container
+docker rm <stopped_container>
+
+# Run an image and remove it when you exit
+docker run --rm -it <image> sh
+
+# Remove an image
+docker rmi <image>
+
+# Build an image from this folder
+docker build -t <name> .
+
+# Copy a file out of a container
+docker cp <container>:<path> .
+
+# Disk space used by images, containers and volumes
+docker system df
+
+# Remove stopped containers, unused networks and dangling images
+docker system prune
+
+# Start this folder's compose services in the background
+docker compose up -d
+
+# Stop this folder's compose services
+docker compose down
+
+# Follow one compose service's logs
+docker compose logs -f <service>
+
+$ container: docker ps --format '{{.Names}}' 2>/dev/null
+$ stopped_container: docker ps -a --filter status=exited --format '{{.Names}}' 2>/dev/null
+$ image: docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -v '<none>'
+$ lines: printf '100\n500\n'
+$ service: docker compose config --services 2>/dev/null

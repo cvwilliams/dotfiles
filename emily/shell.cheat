@@ -1,0 +1,49 @@
+% shell
+
+# What's listening on a port, and stop it
+kill $(lsof -ti tcp:<port>)
+
+# Find files bigger than a size
+find . -type f -size +<size> -not -path '*/.git/*'
+
+# Find files changed in the last few days
+find . -type f -mtime -<days> -not -path '*/.git/*'
+
+# Replace text in every file that contains it (macOS sed)
+grep -rl "<old>" . | xargs sed -i '' "s/<old>/<new>/g"
+
+# Pack a folder into a .tar.gz
+tar -czf <name>.tar.gz <folder>
+
+# Unpack a .tar.gz here
+tar -xzf <archive>
+
+# Fetch JSON and pretty-print it
+curl -s <url> | jq .
+
+# Base64-encode text
+printf '%s' "<text>" | base64
+
+# Decode base64 text
+printf '%s' "<text>" | base64 -d
+
+# Generate a random password
+openssl rand -base64 <length>
+
+# Count lines of code by file type
+find . -name "*.<extension>" -not -path '*/.git/*' | xargs wc -l | tail -1
+
+# Rename files by pattern (zsh's zmv; -n shows what would happen)
+autoload -Uz zmv && zmv -n '<from>' '<to>'
+
+# Run a command every few seconds
+while true; do clear; <command>; sleep <seconds>; done
+
+$ port: lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 { split($9, a, ":"); print a[length(a)] "  " $1 }' | sort -un --- --column 1
+$ size: printf '1M\n10M\n100M\n1G\n'
+$ days: printf '1\n7\n30\n'
+$ folder: ls -d */ | sed 's#/$##'
+$ archive: ls | grep -E '\.(tar\.gz|tgz)$'
+$ length: printf '16\n24\n32\n'
+$ extension: printf 'zsh\nsh\njs\nts\npy\nswift\n'
+$ seconds: printf '1\n2\n5\n10\n'

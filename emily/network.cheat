@@ -1,0 +1,51 @@
+% network
+
+# This Mac's address on the local network
+ipconfig getifaddr <interface>
+
+# Your public IP address
+curl -s https://ifconfig.me; echo
+
+# Look up a domain's DNS records
+dig +short <domain> <record>
+
+# Which name belongs to an IP address
+dig +short -x <ip>
+
+# DNS servers in use
+scutil --dns | grep 'nameserver\[' | sort -u
+
+# Ping a host a few times
+ping -c <count> <host>
+
+# Check whether a port is open on a host
+nc -zv <host> <port>
+
+# Show only the HTTP headers of a URL
+curl -sI <url>
+
+# Where a URL ends up after redirects
+curl -sLo /dev/null -w '%{url_effective}\n' <url>
+
+# Time each step of an HTTP request
+curl -so /dev/null -w 'dns %{time_namelookup}s  connect %{time_connect}s  tls %{time_appconnect}s  total %{time_total}s\n' <url>
+
+# Download a file, keeping its name
+curl -LO <url>
+
+# Send JSON and pretty-print the reply
+curl -s -X POST -H 'Content-Type: application/json' -d '<json>' <url> | jq .
+
+# Check a website's TLS certificate dates
+echo | openssl s_client -connect <domain>:443 -servername <domain> 2>/dev/null | openssl x509 -noout -subject -dates
+
+# Network connections of an app
+lsof -nP -i -a -c <process>
+
+# Turn Wi-Fi off and on again
+networksetup -setairportpower <interface> off && sleep 2 && networksetup -setairportpower <interface> on
+
+$ interface: networksetup -listallhardwareports | awk '/^Device:/ { print $2 }'
+$ record: printf 'A\nAAAA\nMX\nTXT\nCNAME\nNS\n'
+$ count: printf '3\n5\n10\n'
+$ process: lsof -nP -i 2>/dev/null | awk 'NR > 1 { print $1 }' | sort -u
