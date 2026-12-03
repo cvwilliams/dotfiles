@@ -27,7 +27,15 @@ bash -n "$REPO/install.sh" || fail "install.sh has a syntax error"
 bash -n "$REPO/macos.sh" || fail "macos.sh has a syntax error"
 bash -n "$REPO/bootstrap.sh" || fail "bootstrap.sh has a syntax error"
 bash -n "$REPO/terminal/install-profiles.sh" || fail "terminal/install-profiles.sh has a syntax error"
-for profile in "$REPO"/terminal/*.terminal; do
+# Every theme builds a light and a dark Terminal profile
+profiles="$TEST_HOME/profiles" && mkdir -p "$profiles"
+for theme in "$REPO"/themes/*.theme; do
+  osascript -l JavaScript "$REPO/terminal/generate-profiles.js" "$theme" "$profiles" >/dev/null \
+    || fail "terminal/generate-profiles.js couldn't build profiles from $(basename "$theme")"
+done
+themes=("$REPO"/themes/*.theme) built=("$profiles"/*.terminal)
+[[ ${#built[@]} -eq $(( 2 * ${#themes[@]} )) ]] || fail "expected 2 profiles per theme, got ${#built[@]} for ${#themes[@]} themes"
+for profile in "${built[@]}"; do
   plutil -lint -s "$profile" || fail "$(basename "$profile") is not a valid profile"
   for key in name BackgroundColor TextColor Font ANSIRedColor ANSIBrightWhiteColor; do
     plutil -extract "$key" raw -o /dev/null "$profile" 2>/dev/null \
@@ -122,6 +130,12 @@ out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/
   || fail "toolbox:
 $out"
 pass "toolbox"
+
+# Themes: every theme complete, switching, Vim/pick/cat following, the picker (tests/theme.zsh)
+out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/theme.zsh'" </dev/null 2>&1)" \
+  || fail "theme:
+$out"
+pass "themes"
 
 # --- Vim ----------------------------------------------------------------------
 # Vim needs a terminal to load plugins normally, so run it under script(1)

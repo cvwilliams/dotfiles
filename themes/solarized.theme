@@ -1,0 +1,62 @@
+# Solarized: Solarized Dark (dark) and Solarized Light (light)
+# Palette: https://ethanschoonover.com/solarized (MIT), by Ethan Schoonover
+# An independent implementation of the palette, read by vimrc, the Terminal
+# profile generator and the theme command (functions.zsh).
+#   bg_alt    = current line, status line  sel       = selection
+#   border    = split lines, ~ and hidden characters
+#   comment   = comments, and ANSI bright black      strong = bold text
+#   search    = search match background   on_search = text drawn on it
+#   ansi_*    = the ANSI black and white slots (the other ANSI colors are
+#               red, green, yellow, blue, purple and cyan)
+
+name        Solarized
+dark_name   Solarized Dark
+light_name  Solarized Light
+
+[dark]
+bg                #002B36
+bg_alt            #073642
+sel               #0F4552
+border            #586E75
+comment           #586E75
+fg_dim            #657B83
+fg                #839496
+strong            #93A1A1
+red               #DC322F
+orange            #CB4B16
+yellow            #B58900
+green             #859900
+cyan              #2AA198
+blue              #268BD2
+purple            #D33682
+brown             #6C71C4
+search            #B58900
+cursearch         #CB4B16
+on_search         #002B36
+ansi_black        #073642
+ansi_white        #EEE8D5
+ansi_bright_white #FDF6E3
+
+[light]
+bg                #FDF6E3
+bg_alt            #EEE8D5
+sel               #DDD6C1
+border            #93A1A1
+comment           #93A1A1
+fg_dim            #839496
+fg                #657B83
+strong            #073642
+red               #DC322F
+orange            #CB4B16
+yellow            #B58900
+green             #859900
+cyan              #2AA198
+blue              #268BD2
+purple            #D33682
+brown             #6C71C4
+search            #B58900
+cursearch         #CB4B16
+on_search         #FDF6E3
+ansi_black        #073642
+ansi_white        #EEE8D5
+ansi_bright_white #FDF6E3

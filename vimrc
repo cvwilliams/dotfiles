@@ -1,4 +1,4 @@
-" vimrc -- Vim with Neovim-style defaults and a light/dark Oceanic Next colorscheme
+" vimrc -- Vim with Neovim-style defaults and a light/dark colorscheme from themes/
 " Requires Vim 9.1+. Sections: 1 General & UI, 2 Indentation, 3 Search & files,
 " 4 Keybindings, 5 Colorscheme.
 
@@ -159,31 +159,37 @@ nnoremap <silent> [a :<C-U>execute v:count1 . 'previous'<CR>
 nnoremap <silent> ]a :<C-U>execute v:count1 . 'next'<CR>
 
 " ==============================================================================
-" 5. COLORSCHEME (Oceanic Next palette, follows macOS light/dark mode)
+" 5. COLORSCHEME (the chosen theme, following macOS light/dark mode)
 " ==============================================================================
-" Palette from Oceanic Next by Dmitri Voronianski
-" (https://github.com/voronianski/oceanic-next-color-scheme).
-" Dark is the original Oceanic Next palette. Light flips the grays and uses
-" deeper accent colors: every accent is at least 4.5:1 contrast on the light
-" background (the WCAG readability standard for body text).
-"   sel       = visual selection    border    = split lines, ~ and hidden chars
-"   search    = search match bg     on_search = text drawn on search/diff highlights
-let s:palettes = {
-      \ 'dark': {
-      \   'bg': '#1B2B34', 'bg_alt': '#343D46', 'sel': '#4F5B66', 'border': '#4F5B66',
-      \   'comment': '#65737E', 'fg_dim': '#A7ADBA', 'fg': '#C0C5CE', 'strong': '#D8DEE9',
-      \   'red': '#EC5F67', 'orange': '#F99157', 'yellow': '#FAC863', 'green': '#99C794',
-      \   'cyan': '#5FB3B3', 'blue': '#6699CC', 'purple': '#C594C5', 'brown': '#AB7967',
-      \   'search': '#FAC863', 'cursearch': '#F99157', 'on_search': '#1B2B34',
-      \   'ansi_black': '#343D46', 'ansi_white': '#C0C5CE', 'ansi_bright_white': '#D8DEE9' },
-      \ 'light': {
-      \   'bg': '#EEF1F5', 'bg_alt': '#D8DEE7', 'sel': '#C9D7E8', 'border': '#A9B3BF',
-      \   'comment': '#5E6B76', 'fg_dim': '#4F5B66', 'fg': '#2E3A44', 'strong': '#1B2B34',
-      \   'red': '#BF3740', 'orange': '#AE4F17', 'yellow': '#856400', 'green': '#3B7536',
-      \   'cyan': '#1C7070', 'blue': '#2F62A0', 'purple': '#8A4B8A', 'brown': '#7D5040',
-      \   'search': '#F7D987', 'cursearch': '#F4AE80', 'on_search': '#1B2B34',
-      \   'ansi_black': '#343D46', 'ansi_white': '#C0C5CE', 'ansi_bright_white': '#D8DEE7' },
-      \ }
+" The colors come from a theme file in the repo's themes/ folder (Oceanic Next
+" unless the `theme` command has saved another choice), so Vim, the Terminal
+" profiles and the shell all use one palette. A theme has a [dark] and a
+" [light] section of named colors; themes/oceanic-next.theme explains them.
+let s:themes_dir = fnamemodify(resolve(expand('<sfile>:p')), ':h') . '/themes'
+let s:theme_choice = (empty($XDG_CONFIG_HOME) ? expand('~/.config') : $XDG_CONFIG_HOME) . '/dotfiles/theme'
+let s:palettes = {'dark': {}, 'light': {}}
+let s:theme_time = -2
+
+function! s:LoadTheme() abort
+  let s:theme_time = getftime(s:theme_choice)
+  let name = s:theme_time >= 0 ? trim(get(readfile(s:theme_choice, '', 1), 0, '')) : ''
+  if name ==# 'random'   " `theme random`: the theme this shell session picked
+    let name = $DOTFILES_THEME
+  endif
+  let file = s:themes_dir . '/' . name . '.theme'
+  if name !~# '^[a-z0-9-]\+$' || !filereadable(file)
+    let file = s:themes_dir . '/oceanic-next.theme'
+  endif
+  let s:palettes = {'dark': {}, 'light': {}}
+  let section = ''
+  for line in filereadable(file) ? readfile(file) : []
+    let m = matchlist(line, '^\[\(dark\|light\)\]')
+    if !empty(m) | let section = m[1] | continue | endif
+    let m = matchlist(line, '^\(\w\+\)\s\+\(#\x\{6}\)\s*$')
+    if !empty(m) && !empty(section) | let s:palettes[section][m[1]] = m[2] | endif
+  endfor
+endfunction
+call s:LoadTheme()
 
 " s:Hi(group, fg, bg, attr) -- '' leaves fg/bg unset, attr defaults to NONE
 function! s:Hi(group, fg, bg, ...) abort
@@ -197,6 +203,7 @@ endfunction
 " Apply the palette that matches the current 'background'
 function! s:ApplyColors() abort
   let p = s:palettes[&background ==# 'light' ? 'light' : 'dark']
+  if len(p) < 22 | return | endif   " no theme file: keep Vim's own colors
 
   " The 16 colors for :terminal windows, matching the Terminal.app profiles in
   " terminal/ (with termguicolors, Vim otherwise uses its own defaults)
@@ -303,8 +310,14 @@ function! s:OnAppearance(channel, msg) abort
   call s:SetBackground(a:msg =~? 'dark' ? 'dark' : 'light')
 endfunction
 
-" Ask macOS in the background so vim never pauses while checking
+" Ask macOS in the background so vim never pauses while checking. A new theme
+" choice (from the `theme` command) is picked up at the same time.
 function! s:CheckAppearance(...) abort
+  if getftime(s:theme_choice) != s:theme_time
+    call s:LoadTheme()
+    call s:ApplyColors()
+    redraw!
+  endif
   call job_start(['sh', '-c', s:appearance_cmd], {'out_cb': function('s:OnAppearance')})
 endfunction
 

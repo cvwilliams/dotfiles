@@ -1,0 +1,62 @@
+# Tokyo Night: Night (dark) and Day (light)
+# Palette: https://github.com/enkia/tokyo-night-vscode-theme (MIT), by enkia
+# An independent implementation of the palette, read by vimrc, the Terminal
+# profile generator and the theme command (functions.zsh).
+#   bg_alt    = current line, status line  sel       = selection
+#   border    = split lines, ~ and hidden characters
+#   comment   = comments, and ANSI bright black      strong = bold text
+#   search    = search match background   on_search = text drawn on it
+#   ansi_*    = the ANSI black and white slots (the other ANSI colors are
+#               red, green, yellow, blue, purple and cyan)
+
+name        Tokyo Night
+dark_name   Night
+light_name  Day
+
+[dark]
+bg                #1A1B26
+bg_alt            #292E42
+sel               #33467C
+border            #3B4261
+comment           #565F89
+fg_dim            #A9B1D6
+fg                #C0CAF5
+strong            #C0CAF5
+red               #F7768E
+orange            #FF9E64
+yellow            #E0AF68
+green             #9ECE6A
+cyan              #7DCFFF
+blue              #7AA2F7
+purple            #BB9AF7
+brown             #DB4B4B
+search            #E0AF68
+cursearch         #FF9E64
+on_search         #1A1B26
+ansi_black        #414868
+ansi_white        #A9B1D6
+ansi_bright_white #C0CAF5
+
+[light]
+bg                #E1E2E7
+bg_alt            #C4C8DA
+sel               #B7C1E3
+border            #A8AECB
+comment           #848CB5
+fg_dim            #6172B0
+fg                #3760BF
+strong            #2E3C64
+red               #F52A65
+orange            #B15C00
+yellow            #8C6C3E
+green             #587539
+cyan              #007197
+blue              #2E7DE9
+purple            #9854F1
+brown             #C64343
+search            #E0AF68
+cursearch         #FF9E64
+on_search         #1A1B26
+ansi_black        #343B58
+ansi_white        #A1A6C5
+ansi_bright_white #C4C8DA

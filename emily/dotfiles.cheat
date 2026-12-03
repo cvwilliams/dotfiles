@@ -18,6 +18,15 @@ git cleanup
 # Your branches, most recent first
 git recent
 
+# Pick a color theme for Terminal and Vim, with a preview
+theme
+
+# Switch to a color theme
+theme <theme>
+
+# A different color theme in each new terminal session
+theme random
+
 # Re-link the dotfiles into your home folder
 ~/Projects/dotfiles/install.sh
 
@@ -32,3 +41,4 @@ $ folder: printf '.\n'; ls -d */ 2>/dev/null | sed 's#/$##'
 $ levels: printf '1\n2\n3\n'
 $ range: printf '1:40\n1:\n'
 $ file: ls -p | grep -v /
+$ theme: theme --list | awk '{ print ($1 == "*" ? $2 : $1) }'
