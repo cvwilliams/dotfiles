@@ -1,0 +1,162 @@
+% toolbox, video
+
+# Make a video smaller to send
+compress-video <video>
+
+# Cut a video to a start and end time (seconds or m:ss)
+trim-video <video> <start> <end>
+
+# Change a video to another kind of file
+convert-video <video_type> <video>
+
+# Scale a video down
+resize-video <height> <video>
+
+# Save the sound from a video
+extract-audio <video>
+
+# Length, codecs and resolution of a video or audio file
+media-info <media>
+
+$ video: ls | grep -iE '\.(mov|mp4|m4v)$'
+$ media: ls | grep -iE '\.(mov|mp4|m4v|m4a|mp3|wav|aiff|caf|flac)$'
+$ video_type: printf 'mp4\nmov\nm4v\n'
+$ height: printf '720\n1080\n480\n540\n2160\n'
+$ start: printf '0\n0:30\n'
+$ end: printf '1:00\n0:10\n'
+
+% toolbox, audio
+
+# Change audio to another format
+convert-audio <audio_type> <audio>
+
+# Cut audio to a start and end time
+trim-audio <audio> <start> <end>
+
+# Save text as spoken audio
+speak -o <name>.m4a "<text>"
+
+$ audio: ls | grep -iE '\.(m4a|mp3|wav|aiff|caf|flac|mov|mp4)$'
+$ audio_type: printf 'm4a\nwav\nflac\nalac\naiff\ncaf\n'
+$ start: printf '0\n0:30\n'
+$ end: printf '1:00\n0:10\n'
+
+% toolbox, images
+
+# Make photos smaller
+compress-image -q <quality> <image>
+
+# Fit images within a size in pixels (or a percentage like 50%)
+resize-image <size> <image>
+
+# Change images to another format
+convert-image <image_type> <image>
+
+# Rotate an image clockwise
+rotate-image <angle> <image>
+
+# Screenshot a window
+screenshot -w
+
+$ image: ls | grep -iE '\.(jpe?g|png|heic|heif|tiff?|gif|bmp|webp|avif)$'
+$ quality: printf '70\n50\n85\n'
+$ size: printf '1600\n1200\n800\n50%%\n'
+$ image_type: printf 'jpg\npng\nheic\navif\ntiff\npdf\n'
+$ angle: printf '90\n180\n270\nflip\nflop\n'
+
+% toolbox, files
+
+# Convert a document between Word, RTF, HTML and plain text
+convert-doc <doc_type> <document>
+
+# Replace text in many file names (shows the plan first)
+rename-files <find> <replace>
+
+# Number files in order: name-001, name-002...
+rename-files --number <prefix>
+
+# Find duplicate files in a folder
+dupes <folder>
+
+# Zip a folder without .DS_Store clutter
+mkzip <folder>
+
+# Sort Downloads into folders by type (shows the plan first)
+tidy-downloads
+
+$ document: ls | grep -iE '\.(docx?|rtf|rtfd|html?|odt|txt)$'
+$ doc_type: printf 'docx\nrtf\nhtml\ntxt\nodt\n'
+$ find: ls -p | grep -v / | sed 's/[-_ .].*//' | sort -u
+$ folder: printf '.\n'; ls -d */ 2>/dev/null | sed 's#/$##'
+
+% toolbox, mac
+
+# What's taking up disk space
+storage
+
+# Battery health and cycle count
+battery
+
+# Keep the Mac awake for a while
+awake <duration>
+
+# Presentation mode: hide desktop icons and the Dock
+present <on_off>
+
+# Switch a hidden macOS setting
+tweak
+
+# Check an app that won't open ("is damaged")
+appcheck <app>
+
+# Make an app ask again for a permission
+reset-permissions <app> <permission>
+
+# Eject every external disk
+eject-all
+
+# Internet speed test
+speedtest
+
+$ duration: printf '30m\n1h\n2h\n'
+$ on_off: printf 'on\noff\n'
+$ app: ls /Applications | grep '\.app$' | sed 's/\.app$//'
+$ permission: printf 'all\ncamera\nmicrophone\nscreen\naccessibility\nfiles\nautomation\n'
+
+% toolbox, developer
+
+# Pretty-print and check a JSON file
+json <json_file>
+
+# Pick one value out of JSON (.items.0.name)
+json <json_file> .<key>
+
+# Decode a JSON Web Token
+jwt <token>
+
+# A Unix timestamp as a date
+epoch <timestamp>
+
+# Check a download against its published checksum
+checksum <file> <expected>
+
+# Strong password
+genpass <length>
+
+# Memorable passphrase
+genpass --words <words>
+
+# Turn CSV into JSON (or JSON into CSV)
+csvjson <table_file>
+
+# Strip tracking from the link on the clipboard
+cleanlink
+
+$ json_file: ls | grep -i '\.json$'
+$ key: osascript -l JavaScript -e 'function run(a){var d=JSON.parse($.NSString.stringWithContentsOfFileEncodingError(a[0],4,null).js);return d&&typeof d=="object"?Object.keys(d).join("\n"):""}' "$json_file" 2>/dev/null
+$ token: pbpaste | head -c 2000
+$ timestamp: date +%s
+$ file: ls -p | grep -v /
+$ length: printf '20\n32\n16\n'
+$ words: printf '5\n4\n6\n'
+$ table_file: ls | grep -iE '\.(csv|json)$'

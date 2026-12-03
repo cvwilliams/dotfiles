@@ -3,9 +3,6 @@
 # Show a preference value
 defaults read <domain> <key>
 
-# Prevent sleep for a number of minutes
-caffeinate -dims -t $(( <minutes> * 60 ))
-
 # Quit an app
 osascript -e 'quit app "<app>"'
 
@@ -15,20 +12,8 @@ open -a "<installed_app>" <path>
 # Reveal a file in Finder
 open -R <path>
 
-# Test your internet speed
-networkQuality -v
-
-# Battery status
-pmset -g batt
-
 # Put the display to sleep now
 pmset displaysleepnow
-
-# Convert an image to another format
-sips -s format <format> <image> --out <output>
-
-# Resize an image to fit within a size in pixels
-sips -Z <pixels> <image>
 
 # Say something out loud
 say "<text>"
@@ -44,13 +29,9 @@ sw_vers
 
 $ domain: defaults domains | tr ',' '\n' | sed 's/^ //'
 $ key: defaults read <domain> 2>/dev/null | awk -F' = ' '/^    [^ (){}]/ { gsub(/^ +|"/, "", $1); print $1 }'
-$ minutes: printf '15\n30\n60\n120\n'
 $ app: osascript -e 'tell application "System Events" to get name of every process whose background only is false' | tr ',' '\n' | sed 's/^ //'
 $ installed_app: ls /Applications /System/Applications | grep '\.app$' | sed 's/\.app$//'
 $ path: ls -A
-$ format: printf 'png\njpeg\nheic\ntiff\n'
-$ image: ls | grep -iE '\.(png|jpe?g|heic|tiff?|gif)$'
-$ pixels: printf '512\n1024\n2048\n'
 
 % macos
 

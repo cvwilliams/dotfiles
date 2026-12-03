@@ -12,29 +12,14 @@ python3 -m http.server <port> --bind 127.0.0.1
 # Pretty-print JSON from the clipboard
 pbpaste | jq .
 
-# Current time as a Unix timestamp
-date +%s
-
-# Turn a Unix timestamp into a date
-date -r <timestamp>
-
 # Current time in ISO 8601, UTC
 date -u +%Y-%m-%dT%H:%M:%SZ
-
-# Generate a UUID
-uuidgen | tr '[:upper:]' '[:lower:]'
 
 # Random hex string
 openssl rand -hex <length>
 
 # URL-encode text
 python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "<text>"
-
-# SHA-256 of some text
-printf '%s' "<text>" | shasum -a 256
-
-# Decode the payload of a JWT
-printf '%s' "<jwt>" | cut -d. -f2 | base64 -d 2>/dev/null | jq .
 
 # Do some arithmetic with decimals
 echo "<expression>" | bc -l
@@ -44,6 +29,5 @@ time (for i in {1..<count>}; do <command> >/dev/null; done)
 
 $ venv: printf '.venv\nvenv\n'
 $ port: printf '8000\n8080\n3000\n'
-$ timestamp: date +%s
 $ length: printf '8\n16\n32\n'
 $ count: printf '10\n100\n'

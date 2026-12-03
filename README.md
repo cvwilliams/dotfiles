@@ -87,7 +87,6 @@ shows the version that matches your theme.*
 | `cdf` | `cd` to the folder open in the front Finder window |
 | `ff <text>` | Find files by name, case-insensitive, skipping `.git` |
 | `bak <file>` | Timestamped copy: `notes.txt.bak-20260101-120000` |
-| `extract <archive>` | Unpack tar, gz, bz2, xz, zip or 7z |
 | `ql <file>` | Quick Look preview from the terminal |
 | `gclone <url>` | `git clone`, then `cd` into it |
 | `serve [port]` | Share this folder at `http://localhost:8000` (this Mac only) |
@@ -154,21 +153,22 @@ columns of tags, descriptions and commands.
 | `emily --list` | List every cheat |
 | `emily --edit` | Edit your own cheats in `~/.local/share/emily/my.cheat` |
 
-About 190 cheats come with it, in `emily/`:
+About 210 cheats come with it, in `emily/`:
 
 | File | Covers | Suggests |
 |---|---|---|
 | `git` | branches, commits, stashes, tags, rebase, reflog, bisect, worktrees, remotes | your branches, recent commits, changed files, stashes |
 | `macos` | preferences, apps, Spotlight, screenshots, disks, Time Machine, notifications | preference domains, running and installed apps, disks |
-| `files` | sizes, copying, links, zip, checksums, comparing, renaming | files and folders here |
+| `files` | sizes, copying, links, unzipping, comparing folders, extensions | files and folders here |
 | `text` | sorting, columns, grep, sed, JSON with `jq`, plists | files, JSON files |
 | `network` | IP addresses, DNS, ping, ports, HTTP timing, TLS certificates | network interfaces, apps with connections |
 | `ssh` | connecting, copying, syncing, tunnels, keys | hosts from `~/.ssh/config`, your keys |
 | `processes` | finding, stopping, top CPU and memory, launch agents | running processes, your launch agents |
 | `docker` | containers, logs, shells, images, compose | containers, images, compose services |
-| `dev` | Python venvs, timestamps, UUIDs, hashing, JWTs, encoding | |
-| `shell` | ports, finding files, archives, passwords, renaming | listening ports, folders |
+| `dev` | Python venvs, ISO dates, random hex, URL-encoding, arithmetic, timing | |
+| `shell` | ports, finding files, tar archives, search and replace, zmv | listening ports, folders |
 | `dotfiles` | this repo's own commands | your `z` folders |
+| `toolbox` | the toolbox's tools, ready to fill in | videos, images, documents, apps, JSON keys |
 
 Suggestions only ever read (list branches, hosts, containers...), and a test
 runs every one of them to make sure each finishes quickly. Cheat files use
@@ -281,13 +281,39 @@ Both take about 20 ms in a typical folder (100 ms for the 900 entries in
 twice. Piped output falls back to plain `ls -lh` for `ll`/`la` and an
 uncolored tree for `lt`.
 
+**A toolbox of everyday Mac tools** (`toolbox/`)
+
+46 small tools for the chores people usually buy separate apps for, built only
+from what ships with macOS (`avconvert`, `afconvert`, `sips`, `textutil`,
+`say`, `networkQuality`, `ioreg`, JavaScript run by `osascript`, and so on).
+Type `toolbox` to browse them in `pick` (Enter puts the tool on your prompt,
+ready for its arguments), or run any tool by name. Every tool explains itself
+with `-h`.
+
+| | Tools |
+|---|---|
+| Video | `compress-video`, `convert-video` (MP4/MOV/M4V), `resize-video`, `trim-video` (no re-encoding), `media-info`, `record-screen` |
+| Audio | `trim-audio`, `extract-audio`, `convert-audio` (M4A, ALAC, WAV, AIFF, CAF, FLAC) |
+| Images | `compress-image`, `resize-image` (pixels or %), `convert-image` (JPG, PNG, HEIC, AVIF, TIFF, GIF, PDF...), `rotate-image`, `screenshot` |
+| Documents | `convert-doc` (Word, RTF, HTML, OpenDocument, text) |
+| Text | `speak` (read aloud or save as audio), `wordcount` (with reading time), `changecase` (upper, title, sentence, camelCase, snake_case, kebab-case...) |
+| Files | `rename-files` (find/replace, numbering, dates, case), `dupes`, `mkzip` (no `.DS_Store` clutter), `extract` (zip, tar, gz, bz2, xz, zst), `tidy-downloads` |
+| Mac | `storage` (free space and the usual space hogs), `battery` (health, cycles, charger, AirPods), `speedtest` (with history), `awake`, `present` (presentation mode), `eject-all`, `startup-items`, `appcheck` (who signed an app; `--fix` clears the quarantine behind "app is damaged"), `reset-permissions`, `tweak` (hidden settings as switches) |
+| Developer | `json` (pretty-print, check, pick values), `b64`, `checksum`, `uuid`, `jwt`, `epoch`, `compare`, `regex`, `cleanlink` (strips `utm_`, `fbclid`...), `uni` (code points and names), `lorem`, `genpass`, `csvjson` |
+
+Tools that make files write new ones next to the originals (`photo.jpg` →
+`photo-small.jpg`) and never overwrite anything. Tools that rename, move or
+eject things show what they'll do and ask first (`-y` skips the question), and
+`storage` and `dupes` only look. `present` and `tweak` change settings with
+`defaults` and can switch them back.
+
 **Aliases** (`aliases.zsh`)
 - Navigation: `..`, `...`, `....`, `dotfiles`
 - Files: colored `ls`, `mkdir -p`, human-readable `df`/`du`, and
   `cp`/`mv`/`rm` that ask before overwriting or deleting
 - Shell: `v` (vim), `zshrc`, `vimrc`, `reload`, `path` (one entry per line)
-- macOS: `o` (open in Finder), `cpwd` (copy path), `awake`, `flushdns`,
-  `showhidden`/`hidehidden`
+- macOS: `o` (open in Finder), `cpwd` (copy path), `flushdns` (hidden files
+  in Finder are a `tweak`)
 - zsh global aliases that work anywhere in a command: `G` (`| grep -i`),
   `L` (`| less`), `C` (`| pbcopy`), `N` (silence output). For example,
   `history G docker` or `cat notes.txt C`
@@ -438,7 +464,12 @@ every part of the prompt shows the right thing (git states, stashes, rebase
 progress, repo-relative folders, signal names, shell level, notifications, and
 the transient prompt in a real interactive shell), `git cleanup` removes normally merged
 and squash-merged branches but keeps unmerged ones, `pick` and `emily` choose
-and fill in commands correctly when keys are typed into a real terminal, `z` ranks, matches, ages and
+and fill in commands correctly when keys are typed into a real terminal, every
+toolbox tool does its job on generated sample files (movies with and without
+sound, a tone, images, documents and a disk image to eject), checking what it
+made and not just that it ran; tools that change settings, capture the screen
+or test the network run against stand-ins, so the Mac running the tests isn't
+changed, `z` ranks, matches, ages and
 forgets folders correctly, `ll` shows the right order,
 git states, sizes and dates and `lt` the right tree for every option, the bat-style `cat` draws
 the right layout, colors, options and git markers while leaving pipes and

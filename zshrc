@@ -440,12 +440,13 @@ zle -N zle-line-pre-redraw _highlight_line
 # otherwise stays plain until the first keystroke
 zle -N zle-line-init _highlight_line
 
-# Functions and aliases live in their own files next to this one in the dotfiles
-# repo. ${(%):-%x} is this file's path; :A follows the ~/.zshrc symlink to the
-# repo. Functions load first so aliases can't rewrite the commands inside them.
+# Functions, the toolbox and aliases live in their own files next to this one
+# in the dotfiles repo. ${(%):-%x} is this file's path; :A follows the ~/.zshrc
+# symlink to the repo. Functions load first so aliases can't rewrite the
+# commands inside them.
 () {
   local dir=${${(%):-%x}:A:h} f
-  for f in "$dir"/functions.zsh "$dir"/aliases.zsh; do
+  for f in "$dir"/functions.zsh "$dir"/toolbox/toolbox.zsh "$dir"/aliases.zsh; do
     if [[ -f "$f" ]]; then source "$f"; fi
   done
 }

@@ -20,6 +20,9 @@ zsh -n "$REPO/zshrc" || fail "zshrc has a syntax error"
 zsh -n "$REPO/zprofile" || fail "zprofile has a syntax error"
 zsh -n "$REPO/aliases.zsh" || fail "aliases.zsh has a syntax error"
 zsh -n "$REPO/functions.zsh" || fail "functions.zsh has a syntax error"
+for f in "$REPO"/toolbox/*.zsh; do
+  zsh -n "$f" || fail "toolbox/$(basename "$f") has a syntax error"
+done
 bash -n "$REPO/install.sh" || fail "install.sh has a syntax error"
 bash -n "$REPO/macos.sh" || fail "macos.sh has a syntax error"
 bash -n "$REPO/bootstrap.sh" || fail "bootstrap.sh has a syntax error"
@@ -72,8 +75,8 @@ pass "zsh starts cleanly"
 # aliases.zsh and functions.zsh are found through the ~/.zshrc symlink
 # (Global aliases like G expand anywhere on a command line, so check them via
 # the $galiases table rather than by name.)
-out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c 'whence -w mkcd extract reload; print "global G: ${+galiases[G]}"' </dev/null 2>&1)"
-[[ "$out" == *"mkcd: function"* && "$out" == *"extract: function"* && "$out" == *"reload: alias"* && "$out" == *"global G: 1"* ]] \
+out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c 'whence -w mkcd bak reload; print "global G: ${+galiases[G]}"' </dev/null 2>&1)"
+[[ "$out" == *"mkcd: function"* && "$out" == *"bak: function"* && "$out" == *"reload: alias"* && "$out" == *"global G: 1"* ]] \
   || fail "functions or aliases didn't load:
 $out"
 pass "functions and aliases load"
@@ -113,6 +116,12 @@ out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/
   || fail "pick / emily:
 $out"
 pass "pick and emily"
+
+# The toolbox: all 46 tools, on generated sample files (tests/toolbox.zsh)
+out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/toolbox.zsh'" </dev/null 2>&1)" \
+  || fail "toolbox:
+$out"
+pass "toolbox"
 
 # --- Vim ----------------------------------------------------------------------
 # Vim needs a terminal to load plugins normally, so run it under script(1)
