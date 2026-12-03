@@ -21,15 +21,6 @@ tar -xzf <archive>
 # Fetch JSON and pretty-print it
 curl -s <url> | jq .
 
-# Base64-encode text
-printf '%s' "<text>" | base64
-
-# Decode base64 text
-printf '%s' "<text>" | base64 -d
-
-# Generate a random password
-openssl rand -base64 <length>
-
 # Count lines of code by file type
 find . -name "*.<extension>" -not -path '*/.git/*' | xargs wc -l | tail -1
 
@@ -44,6 +35,5 @@ $ size: printf '1M\n10M\n100M\n1G\n'
 $ days: printf '1\n7\n30\n'
 $ folder: ls -d */ | sed 's#/$##'
 $ archive: ls | grep -E '\.(tar\.gz|tgz)$'
-$ length: printf '16\n24\n32\n'
 $ extension: printf 'zsh\nsh\njs\nts\npy\nswift\n'
 $ seconds: printf '1\n2\n5\n10\n'

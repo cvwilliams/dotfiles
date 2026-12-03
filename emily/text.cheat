@@ -39,12 +39,6 @@ sed -i '' $'s/\r$//' <file>
 # Lines, words and characters in a file
 wc <file>
 
-# Convert text to lowercase
-tr '[:upper:]' '[:lower:]' < <file>
-
-# Pretty-print a JSON file
-jq . <json_file>
-
 # Pull one value out of JSON
 jq -r '<path>' <json_file>
 

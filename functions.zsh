@@ -47,22 +47,6 @@ bak() {
   command cp -R -- "${1%/}" "$copy" && echo "$copy"
 }
 
-# extract <archive> -- unpack any common archive format
-extract() {
-  [[ -f "$1" ]] || { echo "usage: extract <archive>" >&2; return 1; }
-  case "${1:l}" in
-    *.tar|*.tar.gz|*.tgz|*.tar.bz2|*.tbz|*.tbz2|*.tar.xz|*.txz|*.tar.zst)
-                tar -xf "$1" ;;
-    *.zip)      unzip -q "$1" ;;
-    *.gz)       gunzip -k "$1" ;;
-    *.bz2)      bunzip2 -k "$1" ;;
-    *.xz)       unxz -k "$1" ;;
-    *.7z)       command -v 7z >/dev/null || { echo "extract: 7z isn't installed" >&2; return 1; }
-                7z x "$1" ;;
-    *)          echo "extract: don't know how to unpack '$1'" >&2; return 1 ;;
-  esac
-}
-
 # ql <file...> -- preview files with Quick Look (Esc or Space to close)
 ql() {
   [[ $# -gt 0 ]] || { echo "usage: ql <file>..." >&2; return 1; }

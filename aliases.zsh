@@ -43,10 +43,7 @@ alias path='print -l $path'     # PATH, one entry per line
 # ==============================================================================
 alias o="open ."                                # This folder in Finder
 alias cpwd='print -rn -- "$PWD" | pbcopy'       # Copy the current path
-alias awake="caffeinate -dims"                  # Keep the Mac awake until Ctrl-C
 alias flushdns="sudo dscacheutil -flushcache && sudo killall -HUP mDNSResponder"
-alias showhidden="defaults write com.apple.finder AppleShowAllFiles -bool true && killall Finder"
-alias hidehidden="defaults write com.apple.finder AppleShowAllFiles -bool false && killall Finder"
 
 # ==============================================================================
 # GLOBAL ALIASES (zsh only: expand anywhere in a command, not just at the start)
