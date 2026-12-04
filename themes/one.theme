@@ -1,0 +1,62 @@
+# One: One Dark (dark) and One Light (light)
+# Palette: https://github.com/atom/atom (MIT), Atom's One Dark and One Light
+# An independent implementation of the palette, read by vimrc, the Terminal
+# profile generator and the theme command (functions.zsh).
+#   bg_alt    = current line, status line  sel       = selection
+#   border    = split lines, ~ and hidden characters
+#   comment   = comments, and ANSI bright black      strong = bold text
+#   search    = search match background   on_search = text drawn on it
+#   ansi_*    = the ANSI black and white slots (the other ANSI colors are
+#               red, green, yellow, blue, purple and cyan)
+
+name        One
+dark_name   One Dark
+light_name  One Light
+
+[dark]
+bg                #282C34
+bg_alt            #2C323C
+sel               #3E4451
+border            #4B5263
+comment           #5C6370
+fg_dim            #828997
+fg                #ABB2BF
+strong            #DCDFE4
+red               #E06C75
+orange            #D19A66
+yellow            #E5C07B
+green             #98C379
+cyan              #56B6C2
+blue              #61AFEF
+purple            #C678DD
+brown             #BE5046
+search            #E5C07B
+cursearch         #D19A66
+on_search         #282C34
+ansi_black        #3E4451
+ansi_white        #ABB2BF
+ansi_bright_white #DCDFE4
+
+[light]
+bg                #FAFAFA
+bg_alt            #F0F0F0
+sel               #E5E5E6
+border            #DBDBDC
+comment           #A0A1A7
+fg_dim            #696C77
+fg                #383A42
+strong            #202227
+red               #E45649
+orange            #986801
+yellow            #C18401
+green             #50A14F
+cyan              #0184BC
+blue              #4078F2
+purple            #A626A4
+brown             #CA1243
+search            #E5C07B
+cursearch         #D19A66
+on_search         #383A42
+ansi_black        #383A42
+ansi_white        #A0A1A7
+ansi_bright_white #E5E5E6

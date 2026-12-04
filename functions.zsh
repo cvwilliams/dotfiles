@@ -183,10 +183,7 @@ _cat_render() {
   local -i width=${COLUMNS:-80} numw=4
   (( width > 20 )) || width=80
   local dim=$'\e[90m' reset=$'\e[0m' hlbg=""
-  if (( hl )); then   # the vimrc's CursorLine color for the current appearance
-    hlbg=$'\e[48;2;52;61;70m'
-    [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null)" == Dark ]] || hlbg=$'\e[48;2;216;222;231m'
-  fi
+  if (( hl )); then _theme_line_bg; hlbg=$REPLY; fi   # the theme's current-line color
 
   local out="" name src tmp="" left right rule_top rule_mid rule_end
   for f in $files; do
@@ -993,9 +990,8 @@ pick() {
   done
   (( dmax > 4 )) && dmax=4
 
-  # The current-row bar and gutter: the vimrc's CursorLine color for the appearance
-  bar=$'\e[48;2;52;61;70m'
-  [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null)" == Dark ]] || bar=$'\e[48;2;216;222;231m'
+  # The current-row bar and gutter: the theme's current-line color
+  _theme_line_bg; bar=$REPLY
 
   # Draw on the terminal itself, so pick works in the middle of a pipeline
   exec {tty}<>/dev/tty || return 1
@@ -1426,3 +1422,182 @@ _emily_widget() {
 }
 zle -N _emily_widget
 bindkey '^G' _emily_widget
+
+# ==============================================================================
+# THEME: one color theme for Terminal, Vim and the shell
+# ==============================================================================
+#   theme              pick a theme, with a preview in its colors
+#   theme <name>       switch to a theme (theme gruvbox, theme "Tokyo Night")
+#   theme --list       list the themes
+#
+# Themes are files in themes/, each with a dark and a light palette. Switching
+# imports the theme's two Terminal profiles (the first time), turns every
+# Terminal tab over to the one for the current light/dark mode, and saves the
+# choice, which Vim, cat, pick and new shells all read.
+typeset -g _theme_dir=$_DOTFILES_DIR/themes
+typeset -g _theme_choice_file=${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/theme
+typeset -gA _theme
+
+# The saved choice: a theme, "random", or "" when there's none (or it's bad)
+_theme_saved() {     # -> REPLY
+  local t=""
+  [[ -r $_theme_choice_file ]] && t=${"$(<$_theme_choice_file)"%%$'\n'*}
+  [[ $t == random ]] || _theme_exists $t || t=""
+  REPLY=$t
+}
+_theme_exists() { [[ $1 =~ '^[a-z0-9-]+$' && -f $_theme_dir/$1.theme ]]; }
+
+# The theme in use (gruvbox, tokyo-night, ...), or oceanic-next. With "random"
+# saved, each session picks a theme the first time it asks and keeps it in
+# DOTFILES_THEME, which Vim and anything else started from the session inherit.
+_theme_current() {   # -> REPLY
+  _theme_saved
+  if [[ $REPLY == random ]]; then
+    if ! _theme_exists $DOTFILES_THEME; then
+      local -a all=($_theme_dir/*.theme(N:t:r))
+      export DOTFILES_THEME=${all[RANDOM % ${#all} + 1]}
+    fi
+    REPLY=$DOTFILES_THEME
+  fi
+  [[ -n $REPLY ]] || REPLY=oceanic-next
+}
+
+# Read a theme file into $_theme: name, dark_name, light_name, dark.bg, light.red, ...
+_theme_read() {      # _theme_read <theme>
+  setopt local_options extended_glob
+  local line section="" key
+  _theme=()
+  [[ -r $_theme_dir/$1.theme ]] || return 1
+  for line in "${(@f)$(<$_theme_dir/$1.theme)}"; do
+    [[ $line == ('#'*|[[:space:]]#) ]] && continue
+    if [[ $line == '['(dark|light)']'* ]]; then section=${${line#\[}%%\]*}; continue; fi
+    key=${line%%[[:space:]]*}
+    _theme[${section:+$section.}$key]=${${line#$key}##[[:space:]]#}
+  done
+}
+
+# dark or light, as macOS is set
+_theme_mode() {      # -> REPLY
+  REPLY=light
+  [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null)" == Dark ]] && REPLY=dark
+}
+
+# A true-color escape for #RRGGBB: 38 for text, 48 for background. Hex digits
+# go through a table: $(( 16#C8 )) would make zsh show later integers in base
+# 16 (an fd from exec {fd}> comes out as 16#C), which breaks pick.
+typeset -gA _theme_hex=(0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 A 10 B 11 C 12 D 13 E 14 F 15)
+_theme_esc() {       # _theme_esc <38|48> <#RRGGBB> -> REPLY
+  local h=${(U)2#\#} i rgb=""
+  for i in 1 3 5; do rgb+=";$(( _theme_hex[${h[i]}] * 16 + _theme_hex[${h[i+1]}] ))"; done
+  REPLY=$'\e['"$1;2${rgb}m"
+}
+
+# The current theme's current-line background, for pick and cat
+_theme_line_bg() {   # -> REPLY
+  local mode
+  _theme_mode; mode=$REPLY
+  _theme_current; _theme_read $REPLY
+  _theme_esc 48 "${_theme[$mode.bg_alt]:-#343D46}"
+}
+
+# Four preview lines in a theme's colors (a prompt, a listing, code and its
+# palette), separated by \x1f for pick --detail
+_theme_preview() {   # _theme_preview <theme> <dark|light> -> REPLY
+  local m=$2 bg k b=$'\e[1m' nb=$'\e[22m'
+  local -A c
+  _theme_read $1 || return 1
+  for k in bg fg comment red orange yellow green cyan blue purple strong; do
+    _theme_esc 38 ${_theme[$m.$k]}; c[$k]=$REPLY
+  done
+  _theme_esc 48 ${_theme[$m.bg]}; bg=$REPLY
+  local -a lines=(
+    "$bg $c[cyan]~/Projects/dotfiles $c[purple]🌿 main $c[green]+$c[red]* $c[yellow]\$2 $c[green]❯ $c[fg]git status"
+    "$bg $c[comment]drwxr-xr-x  $c[blue]${b}docs/$nb  $c[comment].rwxr-xr-x  $c[green]install.sh  $c[comment].rw-r--r--  $c[fg]README.md  $c[purple]vimrc $c[comment]→ ~/.vimrc"
+    "$bg $c[purple]if $c[fg][[ -n $c[red]\$name $c[fg]]]; $c[purple]then $c[cyan]print $c[green]\"Hello, \$name\" $c[orange]42 $c[comment]# greet them"
+    "$bg $c[red]██ $c[orange]██ $c[yellow]██ $c[green]██ $c[cyan]██ $c[blue]██ $c[purple]██  $c[strong]${_theme[${m}_name]}"
+  )
+  REPLY=${(pj:\x1f:)${lines/%/$'\e[K'}}
+}
+
+# Switch to a theme: import its Terminal profiles, save it, recolor every tab
+_theme_apply() {     # _theme_apply <theme | random>
+  local t=$1 f
+  local -a install=($t)
+  if [[ $t == random ]]; then
+    install=($_theme_dir/*.theme(N:t:r))   # every theme, so new sessions never have to import
+  else
+    _theme_read $t || { print -ru2 -- "theme: no theme called $t (theme --list shows them)"; return 1; }
+  fi
+  if [[ $TERM_PROGRAM == Apple_Terminal ]]; then
+    for f in $install; do
+      "$_DOTFILES_DIR/terminal/install-profiles.sh" $f >/dev/null || { print -ru2 -- "theme: couldn't import the Terminal profiles for $f"; return 1; }
+    done
+  fi
+  mkdir -p ${_theme_choice_file:h} && print -r -- $t > $_theme_choice_file || return 1
+  unset DOTFILES_THEME   # a fresh pick for this session when random
+  _theme_current; t=$REPLY
+  _theme_read $t
+  local name=$_theme[name]
+  if (( $+functions[_sync_terminal_appearance] )); then
+    _terminal_profiles_found+=("$name Dark" 1 "$name Light" 1)   # just imported
+    _appearance_checked_at=-999 _appearance_profile=""
+    _sync_terminal_appearance
+  fi
+  if (( ${#install} > 1 )); then
+    print -r -- "Theme: random. Each new session picks one of the ${#install} themes; this one has $name."
+  else
+    print -r -- "Theme: $name ($_theme[dark_name] when dark, $_theme[light_name] when light)"
+  fi
+  [[ $TERM_PROGRAM == Apple_Terminal ]] || print -r -- "  Vim follows; Terminal.app's colors switch when you run theme from Terminal."
+}
+
+theme() {
+  local f t entry mode cur mark
+  local -a files=($_theme_dir/*.theme(N))
+  case $1 in
+    -h|--help)
+      print -r -- "usage: theme [name | random | --list]
+  theme            pick a theme, with a preview in its colors
+  theme <name>     switch to it: Terminal, Vim, cat and pick all follow
+  theme random     a different theme in each new session (each tab its own)
+  theme --list     list the themes (* marks the current choice)
+Each theme has a dark and a light palette and follows macOS's appearance."
+      return 0 ;;
+    --list)
+      _theme_saved; cur=${REPLY:-oceanic-next}
+      for f in $files; do
+        t=${f:t:r}
+        _theme_read $t
+        if [[ $t == $cur ]]; then mark='*'; else mark=' '; fi
+        printf '%s %-14s %s\n' $mark $t "$_theme[dark_name] / $_theme[light_name]"
+      done
+      if [[ $cur == random ]]; then
+        _theme_current; _theme_read $REPLY
+        printf '* %-14s %s\n' random "a different theme in each session (this one: $_theme[name])"
+      else
+        printf '  %-14s %s\n' random "a different theme in each session"
+      fi
+      return 0 ;;
+    "")
+      [[ -t 0 && -t 1 ]] || { theme --list; return 0; }
+      _theme_mode; mode=$REPLY
+      _theme_saved; cur=${REPLY:-oceanic-next}
+      local -a items
+      for f in $files; do
+        t=${f:t:r}
+        _theme_preview $t $mode
+        items+=("${_theme[name]}${${(M)t:#$cur}:+  (current)}"$'\t'"$REPLY"$'\t'$t)
+      done
+      items+=("Random${${(M)cur:#random}:+  (current)}"$'\t'"A different theme in each new session, picked from all ${#files}."$'\x1f'"Each tab keeps its own, and Vim and cat in it follow."$'\x1f'$'\x1f'"Picking it imports every theme's Terminal profiles once."$'\t'random)
+      entry=$(pick --detail --header "Previewing the $mode versions. Enter switches, Esc keeps the current theme." --prompt "theme> " -- $items) || return 0
+      _theme_apply ${entry##*$'\t'} ;;
+    *)
+      # "Tokyo Night", tokyo_night and Rosé Pine all find their file
+      t=${${${(L)*}//[ _]/-}//é/e}
+      _theme_apply $t ;;
+  esac
+}
+
+# With "random" saved, pick this session's theme now, so Vim and anything else
+# started from this shell get the same one
+_theme_current

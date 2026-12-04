@@ -1,0 +1,62 @@
+# Rosé Pine: Rosé Pine (dark) and Rosé Pine Dawn (light)
+# Palette: https://rosepinetheme.com (MIT)
+# An independent implementation of the palette, read by vimrc, the Terminal
+# profile generator and the theme command (functions.zsh).
+#   bg_alt    = current line, status line  sel       = selection
+#   border    = split lines, ~ and hidden characters
+#   comment   = comments, and ANSI bright black      strong = bold text
+#   search    = search match background   on_search = text drawn on it
+#   ansi_*    = the ANSI black and white slots (the other ANSI colors are
+#               red, green, yellow, blue, purple and cyan)
+
+name        Rosé Pine
+dark_name   Rosé Pine
+light_name  Rosé Pine Dawn
+
+[dark]
+bg                #191724
+bg_alt            #26233A
+sel               #403D52
+border            #524F67
+comment           #6E6A86
+fg_dim            #908CAA
+fg                #E0DEF4
+strong            #E0DEF4
+red               #EB6F92
+orange            #EA9A97
+yellow            #F6C177
+green             #31748F
+cyan              #EBBCBA
+blue              #9CCFD8
+purple            #C4A7E7
+brown             #EA9A97
+search            #F6C177
+cursearch         #EBBCBA
+on_search         #191724
+ansi_black        #26233A
+ansi_white        #E0DEF4
+ansi_bright_white #E0DEF4
+
+[light]
+bg                #FAF4ED
+bg_alt            #F2E9E1
+sel               #DFDAD9
+border            #CECACD
+comment           #9893A5
+fg_dim            #797593
+fg                #575279
+strong            #575279
+red               #B4637A
+orange            #D7827E
+yellow            #EA9D34
+green             #286983
+cyan              #D7827E
+blue              #56949F
+purple            #907AA9
+brown             #D7827E
+search            #F6C177
+cursearch         #EBBCBA
+on_search         #575279
+ansi_black        #575279
+ansi_white        #9893A5
+ansi_bright_white #797593

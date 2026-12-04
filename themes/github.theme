@@ -1,0 +1,62 @@
+# GitHub: GitHub Dark (dark) and GitHub Light (light)
+# Palette: https://primer.style/primitives (MIT), GitHub's Primer colors
+# An independent implementation of the palette, read by vimrc, the Terminal
+# profile generator and the theme command (functions.zsh).
+#   bg_alt    = current line, status line  sel       = selection
+#   border    = split lines, ~ and hidden characters
+#   comment   = comments, and ANSI bright black      strong = bold text
+#   search    = search match background   on_search = text drawn on it
+#   ansi_*    = the ANSI black and white slots (the other ANSI colors are
+#               red, green, yellow, blue, purple and cyan)
+
+name        GitHub
+dark_name   GitHub Dark
+light_name  GitHub Light
+
+[dark]
+bg                #0D1117
+bg_alt            #161B22
+sel               #264F78
+border            #30363D
+comment           #8B949E
+fg_dim            #B1BAC4
+fg                #C9D1D9
+strong            #F0F6FC
+red               #FF7B72
+orange            #FFA657
+yellow            #D29922
+green             #3FB950
+cyan              #39C5CF
+blue              #79C0FF
+purple            #D2A8FF
+brown             #FFA198
+search            #D29922
+cursearch         #FFA657
+on_search         #0D1117
+ansi_black        #484F58
+ansi_white        #B1BAC4
+ansi_bright_white #F0F6FC
+
+[light]
+bg                #FFFFFF
+bg_alt            #F6F8FA
+sel               #B6E3FF
+border            #D0D7DE
+comment           #6E7781
+fg_dim            #57606A
+fg                #24292F
+strong            #1F2328
+red               #CF222E
+orange            #953800
+yellow            #9A6700
+green             #116329
+cyan              #1B7C83
+blue              #0550AE
+purple            #8250DF
+brown             #BC4C00
+search            #FFF8C5
+cursearch         #FFD8B5
+on_search         #24292F
+ansi_black        #24292F
+ansi_white        #6E7781
+ansi_bright_white #8C959F

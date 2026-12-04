@@ -1,10 +1,11 @@
-// generate-profiles.js -- builds the Oceanic Next Terminal.app profiles
+// generate-profiles.js -- builds Terminal.app profiles from a theme file
 //
-//   osascript -l JavaScript terminal/generate-profiles.js terminal
+//   osascript -l JavaScript terminal/generate-profiles.js themes/gruvbox.theme <folder>
 //
-// Writes "Oceanic Next Dark.terminal" and "Oceanic Next Light.terminal" into
-// the given folder. Uses only macOS's built-in JavaScript for Automation, so no
-// dependencies. The colors match the vimrc palettes; edit them below and re-run.
+// Writes "<name> Dark.terminal" and "<name> Light.terminal" (Gruvbox Dark,
+// Gruvbox Light) into the folder, from the theme's [dark] and [light] colors.
+// Uses only macOS's built-in JavaScript for Automation, so no dependencies.
+// The `theme` command and install-profiles.sh run this for you.
 //
 // The font is copied from Terminal's built-in "Clear Dark" profile when it
 // exists (the system monospace font), otherwise the system monospace font is
@@ -12,36 +13,35 @@
 
 ObjC.import('AppKit');
 
-const PROFILES = {
-  'Oceanic Next Dark': {
-    background: '#1B2B34', text: '#C0C5CE', bold: '#D8DEE9',
-    cursor: '#C0C5CE', selection: '#4F5B66',
-    ansi: {
-      Black: '#343D46',   BrightBlack: '#65737E',
-      Red: '#EC5F67',     BrightRed: '#EC5F67',
-      Green: '#99C794',   BrightGreen: '#99C794',
-      Yellow: '#FAC863',  BrightYellow: '#FAC863',
-      Blue: '#6699CC',    BrightBlue: '#6699CC',
-      Magenta: '#C594C5', BrightMagenta: '#C594C5',
-      Cyan: '#5FB3B3',    BrightCyan: '#5FB3B3',
-      White: '#C0C5CE',   BrightWhite: '#D8DEE9',
-    },
-  },
-  'Oceanic Next Light': {
-    background: '#EEF1F5', text: '#2E3A44', bold: '#1B2B34',
-    cursor: '#2E3A44', selection: '#C9D7E8',
-    ansi: {
-      Black: '#343D46',   BrightBlack: '#5E6B76',
-      Red: '#BF3740',     BrightRed: '#BF3740',
-      Green: '#3B7536',   BrightGreen: '#3B7536',
-      Yellow: '#856400',  BrightYellow: '#856400',
-      Blue: '#2F62A0',    BrightBlue: '#2F62A0',
-      Magenta: '#8A4B8A', BrightMagenta: '#8A4B8A',
-      Cyan: '#1C7070',    BrightCyan: '#1C7070',
-      White: '#C0C5CE',   BrightWhite: '#D8DEE7',
-    },
-  },
-};
+// A theme file: "name  Gruvbox", then [dark] and [light] sections of "key  #RRGGBB"
+function readTheme(path) {
+  const text = $.NSString.stringWithContentsOfFileEncodingError(path, 4, null);
+  if (text.isNil()) throw new Error(`could not read ${path}`);
+  const theme = { dark: {}, light: {} };
+  let section = null;
+  for (const line of text.js.split('\n')) {
+    let m = line.match(/^\[(dark|light)\]/);
+    if (m) { section = m[1]; continue; }
+    m = line.match(/^(\w+)\s+(.+?)\s*$/);
+    if (!m || line.startsWith('#')) continue;
+    if (section) theme[section][m[1]] = m[2]; else theme[m[1]] = m[2];
+  }
+  return theme;
+}
+
+// The Terminal colors for one side of a theme. ANSI bright black is the comment
+// gray; the other bright colors are the same as the normal ones.
+function profileColors(p) {
+  const ansi = { Black: p.ansi_black, BrightBlack: p.comment, White: p.ansi_white, BrightWhite: p.ansi_bright_white };
+  for (const [slot, key] of [['Red', 'red'], ['Green', 'green'], ['Yellow', 'yellow'],
+                             ['Blue', 'blue'], ['Magenta', 'purple'], ['Cyan', 'cyan']]) {
+    ansi[slot] = ansi['Bright' + slot] = p[key];
+  }
+  for (const [slot, hex] of Object.entries(ansi)) {
+    if (!/^#[0-9A-Fa-f]{6}$/.test(hex || '')) throw new Error(`the theme has no color for ANSI ${slot}`);
+  }
+  return { background: p.bg, text: p.fg, bold: p.strong, cursor: p.fg, selection: p.sel, ansi };
+}
 
 const COLUMNS = 120;
 const ROWS = 30;
@@ -66,10 +66,16 @@ function fontData() {
 }
 
 function run(argv) {
-  if (argv.length !== 1) throw new Error('usage: osascript -l JavaScript generate-profiles.js <output folder>');
-  const outDir = argv[0];
+  if (argv.length !== 2) throw new Error('usage: osascript -l JavaScript generate-profiles.js <theme file> <output folder>');
+  const theme = readTheme(argv[0]);
+  if (!theme.name) throw new Error(`${argv[0]} has no name line`);
+  const outDir = argv[1];
   const font = fontData();
   const written = [];
+  const PROFILES = {
+    [`${theme.name} Dark`]: profileColors(theme.dark),
+    [`${theme.name} Light`]: profileColors(theme.light),
+  };
 
   for (const [name, p] of Object.entries(PROFILES)) {
     const d = $.NSMutableDictionary.dictionary;

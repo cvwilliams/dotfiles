@@ -1,0 +1,62 @@
+# Gruvbox: Gruvbox Dark (dark) and Gruvbox Light (light)
+# Palette: https://github.com/morhetz/gruvbox (MIT), by Pavel Pertsev
+# An independent implementation of the palette, read by vimrc, the Terminal
+# profile generator and the theme command (functions.zsh).
+#   bg_alt    = current line, status line  sel       = selection
+#   border    = split lines, ~ and hidden characters
+#   comment   = comments, and ANSI bright black      strong = bold text
+#   search    = search match background   on_search = text drawn on it
+#   ansi_*    = the ANSI black and white slots (the other ANSI colors are
+#               red, green, yellow, blue, purple and cyan)
+
+name        Gruvbox
+dark_name   Gruvbox Dark
+light_name  Gruvbox Light
+
+[dark]
+bg                #282828
+bg_alt            #3C3836
+sel               #504945
+border            #665C54
+comment           #928374
+fg_dim            #A89984
+fg                #EBDBB2
+strong            #FBF1C7
+red               #FB4934
+orange            #FE8019
+yellow            #FABD2F
+green             #B8BB26
+cyan              #8EC07C
+blue              #83A598
+purple            #D3869B
+brown             #D65D0E
+search            #FABD2F
+cursearch         #FE8019
+on_search         #282828
+ansi_black        #3C3836
+ansi_white        #A89984
+ansi_bright_white #EBDBB2
+
+[light]
+bg                #FBF1C7
+bg_alt            #EBDBB2
+sel               #D5C4A1
+border            #BDAE93
+comment           #928374
+fg_dim            #7C6F64
+fg                #3C3836
+strong            #282828
+red               #9D0006
+orange            #AF3A03
+yellow            #B57614
+green             #79740E
+cyan              #427B58
+blue              #076678
+purple            #8F3F71
+brown             #D65D0E
+search            #FABD2F
+cursearch         #FE8019
+on_search         #282828
+ansi_black        #3C3836
+ansi_white        #7C6F64
+ansi_bright_white #3C3836

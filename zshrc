@@ -454,17 +454,17 @@ zle -N zle-line-init _highlight_line
 # ==============================================================================
 # 6. FOLLOW MACOS LIGHT/DARK MODE (switches the Terminal.app profile)
 # ==============================================================================
-# Before each prompt (at most every 5s), check the macOS appearance. When it
-# changes, switch every Terminal tab -- and the profile new windows open with --
-# to the matching profile. The prompt colors follow because they use the
-# profile's palette. Only active in macOS Terminal; other terminals are untouched.
-# If macOS asks whether Terminal may control Terminal, allow it.
+# Before each prompt (at most every 5s), check the macOS appearance and the
+# chosen theme. When either changes, switch every Terminal tab -- and the
+# profile new windows open with -- to the theme's matching profile ("Gruvbox
+# Dark"). With `theme random`, each shell switches only its own tab, to the
+# theme it picked. The prompt colors follow because they use the profile's palette.
+# Only active in macOS Terminal; other terminals are untouched. If macOS asks
+# whether Terminal may control Terminal, allow it.
 if [[ "$OSTYPE" == darwin* && "$TERM_PROGRAM" == "Apple_Terminal" ]]; then
-  # Oceanic Next profiles from terminal/ (installed by install.sh). Until they're
-  # installed, Apple's built-in Clear Dark / Clear Light are used instead.
-  TERMINAL_DARK_PROFILE="Oceanic Next Dark"
-  TERMINAL_LIGHT_PROFILE="Oceanic Next Light"
-  typeset -g _appearance_checked_at=-999 _appearance_profile=""
+  # The theme's profiles are installed by install.sh and the theme command.
+  # Until they are, Apple's built-in Clear Dark / Clear Light are used instead.
+  typeset -g _appearance_checked_at=-999 _appearance_profile="" _appearance_theme="" _appearance_theme_name=""
 
   # Once a profile is found it's remembered, so Terminal's settings file is only
   # read again while a profile is still missing (to notice it being installed)
@@ -480,28 +480,42 @@ if [[ "$OSTYPE" == darwin* && "$TERM_PROGRAM" == "Apple_Terminal" ]]; then
     (( SECONDS - _appearance_checked_at < 5 )) && return
     _appearance_checked_at=$SECONDS
 
-    local profile=$TERMINAL_LIGHT_PROFILE fallback="Clear Light"
+    _theme_current
+    if [[ $REPLY != $_appearance_theme ]]; then   # read the theme file only when it changes
+      _appearance_theme=$REPLY
+      _theme_read $REPLY; _appearance_theme_name=$_theme[name]
+    fi
+    local profile="$_appearance_theme_name Light" fallback="Clear Light"
     if [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null)" == Dark ]]; then
-      profile=$TERMINAL_DARK_PROFILE fallback="Clear Dark"
+      profile="$_appearance_theme_name Dark" fallback="Clear Dark"
     fi
     _terminal_profile_installed "$profile" || profile=$fallback
 
-    # Compare the profile, not just the mode, so installing the Oceanic profiles
-    # later is picked up without restarting the shell
+    # Compare the profile, not just the mode, so a new theme or installing the
+    # profiles later is picked up without restarting the shell
     [[ $profile == $_appearance_profile ]] && return
     _appearance_profile=$profile
 
+    # Random themes are per session, so only this tab (found by its tty) changes
+    local only_tty=""
+    _theme_saved; [[ $REPLY == random ]] && only_tty=$TTY
+
     # Run in the background (&!) so the prompt never waits on AppleScript
-    osascript - "$profile" >/dev/null 2>&1 <<'APPLESCRIPT' &!
+    osascript - "$profile" "$only_tty" >/dev/null 2>&1 <<'APPLESCRIPT' &!
 on run argv
   set profileName to item 1 of argv
+  set onlyTty to item 2 of argv
   tell application "Terminal"
     set targetSettings to settings set profileName
-    set default settings to targetSettings
-    set startup settings to targetSettings
+    if onlyTty is "" then
+      set default settings to targetSettings
+      set startup settings to targetSettings
+    end if
     repeat with w in windows
       repeat with t in tabs of w
-        if name of current settings of t is not profileName then set current settings of t to targetSettings
+        if onlyTty is "" or tty of t is onlyTty then
+          if name of current settings of t is not profileName then set current settings of t to targetSettings
+        end if
       end repeat
     end repeat
   end tell

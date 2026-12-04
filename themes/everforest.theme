@@ -1,0 +1,62 @@
+# Everforest: Everforest Dark (dark) and Everforest Light (light)
+# Palette: https://github.com/sainnhe/everforest (MIT), by Sainnhe Park
+# An independent implementation of the palette, read by vimrc, the Terminal
+# profile generator and the theme command (functions.zsh).
+#   bg_alt    = current line, status line  sel       = selection
+#   border    = split lines, ~ and hidden characters
+#   comment   = comments, and ANSI bright black      strong = bold text
+#   search    = search match background   on_search = text drawn on it
+#   ansi_*    = the ANSI black and white slots (the other ANSI colors are
+#               red, green, yellow, blue, purple and cyan)
+
+name        Everforest
+dark_name   Everforest Dark
+light_name  Everforest Light
+
+[dark]
+bg                #2D353B
+bg_alt            #343F44
+sel               #543A48
+border            #4F585E
+comment           #859289
+fg_dim            #9DA9A0
+fg                #D3C6AA
+strong            #D3C6AA
+red               #E67E80
+orange            #E69875
+yellow            #DBBC7F
+green             #A7C080
+cyan              #83C092
+blue              #7FBBB3
+purple            #D699B6
+brown             #E69875
+search            #DBBC7F
+cursearch         #E69875
+on_search         #2D353B
+ansi_black        #475258
+ansi_white        #D3C6AA
+ansi_bright_white #D3C6AA
+
+[light]
+bg                #FDF6E3
+bg_alt            #F4F0D9
+sel               #EAEDC8
+border            #BDC3AF
+comment           #939F91
+fg_dim            #829181
+fg                #5C6A72
+strong            #5C6A72
+red               #F85552
+orange            #F57D26
+yellow            #DFA000
+green             #8DA101
+cyan              #35A77C
+blue              #3A94C5
+purple            #DF69BA
+brown             #F57D26
+search            #DFA000
+cursearch         #F57D26
+on_search         #FDF6E3
+ansi_black        #5C6A72
+ansi_white        #A6B0A0
+ansi_bright_white #BDC3AF

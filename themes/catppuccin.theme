@@ -1,0 +1,62 @@
+# Catppuccin: Mocha (dark) and Latte (light)
+# Palette: https://github.com/catppuccin/catppuccin (MIT)
+# An independent implementation of the palette, read by vimrc, the Terminal
+# profile generator and the theme command (functions.zsh).
+#   bg_alt    = current line, status line  sel       = selection
+#   border    = split lines, ~ and hidden characters
+#   comment   = comments, and ANSI bright black      strong = bold text
+#   search    = search match background   on_search = text drawn on it
+#   ansi_*    = the ANSI black and white slots (the other ANSI colors are
+#               red, green, yellow, blue, purple and cyan)
+
+name        Catppuccin
+dark_name   Mocha
+light_name  Latte
+
+[dark]
+bg                #1E1E2E
+bg_alt            #313244
+sel               #45475A
+border            #585B70
+comment           #9399B2
+fg_dim            #A6ADC8
+fg                #CDD6F4
+strong            #F5E0DC
+red               #F38BA8
+orange            #FAB387
+yellow            #F9E2AF
+green             #A6E3A1
+cyan              #94E2D5
+blue              #89B4FA
+purple            #CBA6F7
+brown             #EBA0AC
+search            #F9E2AF
+cursearch         #FAB387
+on_search         #1E1E2E
+ansi_black        #45475A
+ansi_white        #BAC2DE
+ansi_bright_white #CDD6F4
+
+[light]
+bg                #EFF1F5
+bg_alt            #DCE0E8
+sel               #BCC0CC
+border            #ACB0BE
+comment           #7C7F93
+fg_dim            #6C6F85
+fg                #4C4F69
+strong            #303446
+red               #D20F39
+orange            #FE640B
+yellow            #DF8E1D
+green             #40A02B
+cyan              #179299
+blue              #1E66F5
+purple            #8839EF
+brown             #E64553
+search            #F9E2AF
+cursearch         #FAB387
+on_search         #4C4F69
+ansi_black        #5C5F77
+ansi_white        #ACB0BE
+ansi_bright_white #BCC0CC
