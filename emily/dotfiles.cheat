@@ -27,6 +27,12 @@ theme <theme>
 # A different color theme in each new terminal session
 theme random
 
+# Check that the dotfiles are set up, and how to fix what isn't
+dotfiles doctor
+
+# Update the dotfiles: shows what's new, pulls, relinks, reloads
+dotfiles update
+
 # Re-link the dotfiles into your home folder
 ~/Projects/dotfiles/install.sh
 

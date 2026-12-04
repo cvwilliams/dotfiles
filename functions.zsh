@@ -1601,3 +1601,335 @@ Each theme has a dark and a light palette and follows macOS's appearance."
 # With "random" saved, pick this session's theme now, so Vim and anything else
 # started from this shell get the same one
 _theme_current
+
+# ==============================================================================
+# DOTFILES: check the setup and keep it up to date
+# ==============================================================================
+#   dotfiles           go to the dotfiles repo
+#   dotfiles doctor    check that everything is set up, and say how to fix what isn't
+#   dotfiles update    get the latest version: shows what's new, pulls, relinks, reloads
+#
+# Once a week, a new shell checks for updates in the background (git fetch),
+# and shells after that mention them in one line until you update. Set
+# DOTFILES_NO_UPDATE_CHECK=1 in ~/.zshrc.local to turn the check off.
+typeset -g _dotfiles_check_file=${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/update-check
+
+dotfiles() {
+  case $1 in
+    "") cd -- $_DOTFILES_DIR ;;
+    doctor) shift; _dotfiles_doctor "$@" ;;
+    update) shift; _dotfiles_update "$@" ;;
+    -h|--help|help)
+      print -r -- "usage: dotfiles [doctor|update]
+  dotfiles           go to the dotfiles repo (${_DOTFILES_DIR/#$HOME/~})
+  dotfiles doctor    check that everything is set up, and say how to fix what isn't
+  dotfiles update    show what's new, pull it, relink and reload the shell
+
+New shells check for updates once a week and mention them. To turn that
+off, put DOTFILES_NO_UPDATE_CHECK=1 in ~/.zshrc.local." ;;
+    *) print -ru2 -- "dotfiles: no command '$1' (try dotfiles doctor or dotfiles update)"; return 1 ;;
+  esac
+}
+_dotfiles_complete() { (( CURRENT == 2 )) && compadd -- doctor update help; }
+(( $+functions[compdef] )) && compdef _dotfiles_complete dotfiles
+
+# One status line: _dotfiles_line <ok|fix|note|skip> <text> [hint lines...]
+_dotfiles_line() {
+  local kind=$1 text=$2 on="" off="" dim="" hint; shift 2
+  if [[ -t 1 ]]; then
+    case $kind in ok) on=$'\e[32m' ;; fix) on=$'\e[31m' ;; note) on=$'\e[33m' ;; *) on=$'\e[2m' ;; esac
+    off=$'\e[0m' dim=$'\e[2m'
+  fi
+  printf '%s%-7s%s %s\n' "$on" "$kind" "$off" "$text"
+  for hint in "$@"; do printf '        %s%s%s\n' "$dim" "$hint" "$off"; done
+}
+
+# Stand-ins the tests replace: what macOS has for a setting, the login shell
+_dotfiles_defaults() { defaults "$@" 2>/dev/null; }
+_dotfiles_login_shell() { REPLY=${$(dscl . -read "/Users/$USER" UserShell 2>/dev/null)##* }; }
+# Is a Terminal.app profile installed? (reads Terminal's settings file)
+_dotfiles_has_profile() {
+  /usr/libexec/PlistBuddy -c "Print ':Window Settings:$1:name'" \
+    ~/Library/Preferences/com.apple.Terminal.plist >/dev/null 2>&1
+}
+
+# The settings macos.sh applies, compared with what macOS has. Each
+# `defaults write <domain> <key> -<type> <value>` line in it is read back.
+# -> reply: the keys that differ; REPLY: how many settings were checked
+_dotfiles_macos_differs() {
+  setopt local_options extended_glob
+  local line got want type
+  local -a w host
+  integer checked=0
+  reply=()
+  for line in "${(@f)$(<$_DOTFILES_DIR/macos.sh)}"; do
+    [[ $line == [[:space:]]#defaults\ * ]] || continue
+    w=("${(@Q)${(Z+C+)line}}")                 # shell words, comment dropped
+    host=(); [[ $w[2] == -currentHost ]] && { host=(-currentHost); w[2]=(); }
+    [[ $w[2] == write && ${#w} == 6 && $w[3]$w[4] != *'$'* ]] || continue   # skip loops over "$domain"
+    type=$w[5] want=${w[6]//\$HOME/$HOME}
+    got=$(_dotfiles_defaults $host read $w[3] $w[4])
+    (( checked++ ))
+    case $type in
+      -bool)  [[ $want == true ]] && want=1 || want=0 ;;
+      -int|-float) [[ $got == [0-9.-]## ]] && (( got == want )) && continue; reply+=($w[4]); continue ;;
+    esac
+    [[ $got == "$want" ]] || reply+=($w[4])
+  done
+  REPLY=$checked
+}
+
+_dotfiles_doctor() {
+  setopt local_options extended_glob
+  local repo=$_DOTFILES_DIR line short=${_DOTFILES_DIR/#$HOME/\~} key value
+  local -a w linked missing unset_keys backups
+  integer problems=0
+  print -r -- "Checking the dotfiles in $short"
+
+  # Links: everything install.sh links is a link into this repo
+  for line in "${(@f)$(<$repo/install.sh)}"; do
+    [[ $line == link\ * ]] || continue
+    w=(${(z)line})
+    if [[ -L ~/$w[3] && ~/$w[3] -ef $repo/$w[2] ]]; then linked+=("~/$w[3]"); else missing+=("~/$w[3]"); fi
+  done
+  if (( ${#missing} )); then
+    _dotfiles_line fix "not linked into the repo: ${(j:, :)missing}" \
+      "run $short/install.sh (anything in the way is kept as a .backup file)"
+    (( problems++ ))
+  else
+    _dotfiles_line ok "${#linked} dotfiles linked (${(j:, :)linked})"
+  fi
+
+  # Git identity, kept in ~/.gitconfig.local
+  for key in user.name user.email; do
+    git config --global --includes --get $key >/dev/null 2>&1 || unset_keys+=($key)
+  done
+  if (( ${#unset_keys} )); then
+    _dotfiles_line fix "git doesn't know your ${(j: or :)${unset_keys#user.}}" \
+      ${${unset_keys/user.name/git config --file ~/.gitconfig.local user.name \"Your Name\"}/user.email/git config --file ~/.gitconfig.local user.email you@example.com}
+    (( problems++ ))
+  else
+    _dotfiles_line ok "git name and email are set (in ~/.gitconfig.local)"
+  fi
+
+  # Apple's Command Line Tools (git, and the compilers some tools want)
+  if xcode-select -p >/dev/null 2>&1; then
+    _dotfiles_line ok "Command Line Tools are installed"
+  else
+    _dotfiles_line fix "Command Line Tools aren't installed" "run xcode-select --install"
+    (( problems++ ))
+  fi
+
+  # zsh as the login shell
+  _dotfiles_login_shell
+  if [[ $REPLY == */zsh ]]; then
+    _dotfiles_line ok "zsh is your login shell"
+  else
+    _dotfiles_line fix "your login shell is ${REPLY:-unknown}, not zsh" "run chsh -s /bin/zsh"
+    (( problems++ ))
+  fi
+
+  # The theme, and its Terminal profiles when this is Terminal.app
+  _theme_saved; local saved=$REPLY
+  _theme_current; _theme_read $REPLY
+  if [[ -s $_theme_choice_file && -z $saved ]]; then
+    _dotfiles_line note "the saved theme isn't one of the themes, so $_theme[name] is used" "run theme to pick one"
+  elif [[ $saved == random ]]; then
+    _dotfiles_line ok "theme: random (this session: $_theme[name])"
+  else
+    _dotfiles_line ok "theme: $_theme[name]"
+  fi
+  if [[ $TERM_PROGRAM == Apple_Terminal ]]; then
+    local -a absent=()
+    for key in Dark Light; do _dotfiles_has_profile "$_theme[name] $key" || absent+=("$_theme[name] $key"); done
+    if (( ${#absent} )); then
+      _dotfiles_line fix "Terminal is missing the profile${${absent[2]:+s}:-} ${(j: and :)absent}" \
+        "run $short/terminal/install-profiles.sh"
+      (( problems++ ))
+    else
+      _dotfiles_line ok "Terminal has the $_theme[name] Dark and $_theme[name] Light profiles"
+    fi
+  else
+    _dotfiles_line skip "Terminal profiles (this isn't Terminal.app)"
+  fi
+
+  # macOS preferences from macos.sh
+  _dotfiles_macos_differs
+  if (( ! ${#reply} )); then
+    _dotfiles_line ok "macOS preferences from macos.sh are applied ($REPLY settings)"
+  elif (( ${#reply} * 2 > REPLY )); then
+    _dotfiles_line fix "macOS preferences from macos.sh aren't applied (${#reply} of $REPLY differ)" \
+      "read $short/macos.sh, then run it"
+    (( problems++ ))
+  else
+    _dotfiles_line note "${#reply} of the $REPLY macOS preferences differ from macos.sh: ${(j:, :)reply}" \
+      "fine if you changed them on purpose; run $short/macos.sh to set them back"
+  fi
+
+  # Leftovers from install.sh
+  backups=(~/.*.backup-[0-9]##-[0-9]##(N))
+  (( ${#backups} )) && _dotfiles_line note "install.sh kept ${#backups} old file${${backups[2]:+s}:-}: ${(j:, :)${(@)backups/#$HOME/~}}" \
+    "delete them once you're sure you don't need them"
+
+  # The repo itself, and updates (from the last weekly check: no network here)
+  if ! git -C $repo symbolic-ref -q HEAD >/dev/null 2>&1; then
+    _dotfiles_line note "the repo isn't on a branch, so it can't be updated" "git -C $short switch main"
+  elif [[ -n $(git -C $repo status --porcelain --untracked-files=no 2>/dev/null) ]]; then
+    _dotfiles_line note "the repo has changes that aren't committed (fine; dotfiles update waits for them)"
+  fi
+  if _dotfiles_pending; then
+    _dotfiles_line note "$REPLY update${${REPLY:#1}:+s} available" "run dotfiles update"
+  elif [[ -r $_dotfiles_check_file ]]; then
+    local -a c=(${=${"$(<$_dotfiles_check_file)"}})
+    integer days=$(( (EPOCHSECONDS - ${c[1]:-0}) / 86400 ))
+    _dotfiles_line ok "up to date (checked ${${${days:#0}:+$days day${${days:#1}:+s} ago}:-today})"
+  else
+    _dotfiles_line skip "updates haven't been checked yet (dotfiles update checks now)"
+  fi
+
+  # How long a new shell takes to start
+  local t0=$EPOCHREALTIME
+  zsh -l -i -c exit </dev/null >/dev/null 2>&1
+  integer ms=$(( (EPOCHREALTIME - t0) * 1000 ))
+  if (( ms > 500 )); then
+    _dotfiles_line note "a new shell takes ${ms}ms to start" "see what ~/.zshrc.local and ~/.zprofile.local load"
+  else
+    _dotfiles_line ok "a new shell starts in ${ms}ms"
+  fi
+
+  print
+  if (( problems )); then
+    print -r -- "$problems thing${${problems:#1}:+s} to fix."
+    return 1
+  fi
+  print -r -- "Everything looks good."
+}
+
+# --- Updates -------------------------------------------------------------------
+# The check file holds "<when it was checked> <commits behind> <upstream commit>"
+
+_dotfiles_fetch() {
+  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" \
+    git -C $_DOTFILES_DIR fetch -q 2>/dev/null
+}
+_dotfiles_save_check() {   # _dotfiles_save_check <commits behind> [when]
+  local up=$(git -C $_DOTFILES_DIR rev-parse -q --verify '@{u}' 2>/dev/null)
+  mkdir -p ${_dotfiles_check_file:h} && print -r -- "${2:-$EPOCHSECONDS} $1 ${up:--}" >| $_dotfiles_check_file
+}
+
+# How many updates are waiting, from the last check -> REPLY. Updates pulled
+# some other way since then don't count.
+_dotfiles_pending() {
+  setopt local_options extended_glob
+  local -a c
+  REPLY=0
+  [[ -r $_dotfiles_check_file ]] && c=(${=${"$(<$_dotfiles_check_file)"}})
+  (( ${c[2]:-0} > 0 )) && [[ ${c[3]} == [0-9a-f]## ]] || return 1
+  REPLY=$(git -C $_DOTFILES_DIR rev-list --count HEAD..${c[3]} 2>/dev/null) || REPLY=0
+  (( REPLY > 0 ))
+}
+
+# The weekly check (run in the background by new shells)
+_dotfiles_check() {
+  local -a c
+  git -C $_DOTFILES_DIR rev-parse -q --verify '@{u}' >/dev/null 2>&1 || return 1
+  [[ -r $_dotfiles_check_file ]] && c=(${=${"$(<$_dotfiles_check_file)"}})
+  # Claim this week's check first, so other shells opening now don't start one too
+  mkdir -p ${_dotfiles_check_file:h} && print -r -- "$EPOCHSECONDS ${c[2]:-0} ${c[3]:--}" >| $_dotfiles_check_file
+  if _dotfiles_fetch; then
+    _dotfiles_save_check $(git -C $_DOTFILES_DIR rev-list --count 'HEAD..@{u}')
+  else
+    # Offline: try again tomorrow
+    print -r -- "$(( EPOCHSECONDS - 6 * 86400 )) ${c[2]:-0} ${c[3]:--}" >| $_dotfiles_check_file
+    return 1
+  fi
+}
+
+# At the first prompt: start the weekly check if it's due, and mention updates
+_dotfiles_startup() {
+  add-zsh-hook -d precmd _dotfiles_startup
+  [[ -z $DOTFILES_NO_UPDATE_CHECK && -e $_DOTFILES_DIR/.git ]] || return 0
+  local -a c
+  [[ -r $_dotfiles_check_file ]] && c=(${=${"$(<$_dotfiles_check_file)"}})
+  if (( EPOCHSECONDS - ${c[1]:-0} >= 7 * 86400 )); then
+    _dotfiles_check >/dev/null 2>&1 &!
+  fi
+  if _dotfiles_pending; then
+    local on="" off=""; [[ -t 1 ]] && on=$'\e[2m' off=$'\e[0m'
+    print -r -- "${on}dotfiles: $REPLY update${${REPLY:#1}:+s} available. Run: dotfiles update${off}"
+  fi
+  return 0
+}
+[[ -o interactive ]] && add-zsh-hook precmd _dotfiles_startup
+
+# An error from dotfiles update, with lines of advice under it
+_dotfiles_err() { print -ru2 -- "dotfiles update: $1"; shift; local l; for l in "$@"; do print -ru2 -- "  $l"; done; }
+
+_dotfiles_update() {
+  setopt local_options extended_glob
+  local repo=$_DOTFILES_DIR short=${_DOTFILES_DIR/#$HOME/\~} old f t out
+  local -a counts changed
+
+  if ! git -C $repo symbolic-ref -q HEAD >/dev/null 2>&1; then
+    _dotfiles_err "the repo isn't on a branch" "git -C $short switch main"; return 1
+  fi
+  if ! git -C $repo rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+    _dotfiles_err "the repo's branch doesn't track one on GitHub, so there's nothing to update from"; return 1
+  fi
+  out=$(git -C $repo status --short --untracked-files=no 2>/dev/null)
+  if [[ -n $out ]]; then
+    _dotfiles_err "the repo has changes that aren't committed:" ${(f)out} \
+      "commit them, or put them aside with: git -C $short stash"
+    return 1
+  fi
+
+  print -r -- "Checking for updates..."
+  if ! _dotfiles_fetch; then
+    _dotfiles_err "couldn't reach $(git -C $repo remote get-url "$(git -C $repo config "branch.$(git -C $repo branch --show-current).remote")" 2>/dev/null)"
+    return 1
+  fi
+  counts=($(git -C $repo rev-list --left-right --count 'HEAD...@{u}'))   # ahead behind
+  _dotfiles_save_check ${counts[2]}
+  if (( counts[2] == 0 )); then
+    print -r -- "Already up to date."
+    return 0
+  fi
+  if (( counts[1] )); then
+    _dotfiles_err "the repo has ${counts[1]} commit${${counts[1]:#1}:+s} of its own that aren't on GitHub, so it can't just move forward" \
+      "git -C $short pull --rebase   (then run dotfiles update again)"
+    return 1
+  fi
+
+  print -r -- $'\n'"What's new:"
+  git -C $repo log --reverse --color=$([[ -t 1 ]] && print always || print never) \
+    --format='  %s %C(dim)(%cr)%C(reset)' 'HEAD..@{u}'
+  print
+  old=$(git -C $repo rev-parse HEAD)
+  git -C $repo merge -q --ff-only '@{u}' || { _dotfiles_err "couldn't move to the new version"; return 1; }
+  changed=(${(f)"$(git -C $repo diff --name-only $old HEAD)"})
+  _dotfiles_save_check 0
+
+  # Relink (new dotfiles get linked; what's already linked is left alone)
+  out=$("$repo/install.sh" 2>&1) || { _dotfiles_err "install.sh failed:" ${(f)out}; return 1; }
+  for f in ${(f)out}; do [[ $f == (linked|backup|moved|import|note|install-profiles)* ]] && print -r -- $f; done
+
+  # What it can't do by itself
+  if (( ${changed[(I)macos.sh]} )); then
+    _dotfiles_line note "macos.sh changed" "see what changed: git -C $short diff ${old[1,7]} -- macos.sh" "then run $short/macos.sh"
+  fi
+  for f in ${(M)changed:#themes/*.theme}; do
+    t=${f:t:r}
+    _theme_read $t || continue
+    _dotfiles_has_profile "$_theme[name] Dark" || _dotfiles_has_profile "$_theme[name] Light" || continue
+    _dotfiles_line note "$_theme[name]'s colors changed (Vim and the shell already use them)" \
+      "for Terminal: delete the $_theme[name] Dark and $_theme[name] Light profiles in Terminal > Settings > Profiles," \
+      "then run theme $t"
+  done
+
+  print -r -- "Updated to $(git -C $repo log -1 --format='%h, %s')."
+  if [[ -o interactive && -t 0 && -t 1 && -z $ZSH_EXECUTION_STRING ]]; then
+    print -r -- "Reloading the shell (run reload in other open tabs too)."
+    exec zsh
+  fi
+  print -r -- "Run reload in open tabs to load the new version."
+}

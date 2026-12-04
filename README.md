@@ -291,6 +291,43 @@ Both take about 20 ms in a typical folder (100 ms for the 900 entries in
 twice. Piped output falls back to plain `ls -lh` for `ll`/`la` and an
 uncolored tree for `lt`.
 
+**Checking and updating: `dotfiles doctor`, `dotfiles update`** (`functions.zsh`)
+
+`dotfiles doctor` checks the whole setup and says what to run for anything
+that's off:
+
+```
+Checking the dotfiles in ~/Projects/dotfiles
+ok      6 dotfiles linked (~/.gitconfig, ~/.gitignore_global, ~/.hushlogin, ~/.vimrc, ~/.zprofile, ~/.zshrc)
+ok      git name and email are set (in ~/.gitconfig.local)
+ok      Command Line Tools are installed
+ok      zsh is your login shell
+ok      theme: Gruvbox
+ok      Terminal has the Gruvbox Dark and Gruvbox Light profiles
+note    1 of the 38 macOS preferences differ from macos.sh: tilesize
+        fine if you changed them on purpose; run ~/Projects/dotfiles/macos.sh to set them back
+ok      up to date (checked 2 days ago)
+ok      a new shell starts in 35ms
+
+Everything looks good.
+```
+
+It reads the links from `install.sh` and the preferences from `macos.sh`, so
+it never falls out of step with them. It also mentions old `.backup` files
+`install.sh` left behind, and uncommitted changes in the repo. It changes
+nothing, and exits non-zero when something needs fixing.
+
+`dotfiles update` gets the latest version. It lists the new commits, moves the
+repo forward to them, runs `install.sh` to link any new files, and reloads the
+shell. If `macos.sh` changed, it shows how to see what changed rather than
+running it. If an installed theme's colors changed, it says how to refresh
+that theme's Terminal profiles. It won't touch a repo with uncommitted changes
+or commits of its own, and says why.
+
+Once a week a new shell checks for updates in the background (a quiet
+`git fetch`). From then on, new shells say `dotfiles: 3 updates available.
+Run: dotfiles update` until you do. `dotfiles` on its own goes to the repo.
+
 **A toolbox of everyday Mac tools** (`toolbox/`)
 
 46 small tools for the chores people usually buy separate apps for, built only
@@ -318,7 +355,7 @@ eject things show what they'll do and ask first (`-y` skips the question), and
 `defaults` and can switch them back.
 
 **Aliases** (`aliases.zsh`)
-- Navigation: `..`, `...`, `....`, `dotfiles`
+- Navigation: `..`, `...`, `....` (`dotfiles` goes to this repo)
 - Files: colored `ls`, `mkdir -p`, human-readable `df`/`du`, and
   `cp`/`mv`/`rm` that ask before overwriting or deleting
 - Shell: `v` (vim), `zshrc`, `vimrc`, `reload`, `path` (one entry per line)
@@ -439,6 +476,8 @@ It asks for confirmation (skip that with `-y`) and restarts Finder and the Dock:
 
 Keyboard and trackpad changes may need a log out to take effect.
 
+Afterwards, `dotfiles doctor` checks that everything is in place.
+
 ## Customizing
 
 | To change | Edit |
@@ -449,6 +488,7 @@ Keyboard and trackpad changes may need a log out to take effect.
 | Aliases and functions | `aliases.zsh` and `functions.zsh`, loaded automatically by `zshrc` |
 | macOS preferences | `macos.sh`: change or remove lines in part 1, or uncomment the extras in part 2 |
 | Git identity, signing keys, work-only settings | `~/.gitconfig.local`, which is not tracked |
+| The weekly update check | Put `DOTFILES_NO_UPDATE_CHECK=1` in `~/.zshrc.local` to turn it off |
 | Anything else for one machine only | Create `~/.zprofile.local` (environment, tool setup) or `~/.zshrc.local` (aliases, secrets). Neither is tracked. |
 
 ## Uninstall
@@ -487,7 +527,10 @@ right profile (against a stand-in, so your Terminal isn't touched), `z` ranks, m
 forgets folders correctly, `ll` shows the right order,
 git states, sizes and dates and `lt` the right tree for every option, the bat-style `cat` draws
 the right layout, colors, options and git markers while leaving pipes and
-cat's own options untouched, Vim starts with no errors, `macos.sh` changes nothing without confirmation, and
+cat's own options untouched, `dotfiles doctor` finds each kind of problem (a missing or
+misdirected link, a missing git email, another login shell, missing Terminal profiles, `macos.sh`
+not applied or changed since) and `dotfiles update` pulls, relinks and refuses to run over local
+changes, all against a stand-in for GitHub, with the weekly check starting only when it's due, Vim starts with no errors, `macos.sh` changes nothing without confirmation, and
 `bootstrap.sh` can clone and set up a fresh home folder.
 
 GitHub Actions runs these tests on macOS for every push and pull request, along

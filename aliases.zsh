@@ -7,7 +7,6 @@
 alias ..="cd .."
 alias ...="cd ../.."
 alias ....="cd ../../.."
-alias dotfiles="cd ~/Projects/dotfiles"
 
 # ==============================================================================
 # LISTING & FILES
