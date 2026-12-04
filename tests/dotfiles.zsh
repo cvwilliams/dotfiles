@@ -13,13 +13,14 @@ expect() { [[ $3 == "$2" ]] || fail "$1" "expected ${(q+)2}, got ${(q+)3}"; }
 has() { [[ $3 == *"$2"* ]] || fail "$1" "expected to see ${(q+)2} in:"$'\n'"$3"; }
 lacks() { [[ $3 != *"$2"* ]] || fail "$1" "didn't expect ${(q+)2} in:"$'\n'"$3"; }
 
-REPO=${${(%):-%x}:A:h:h}
+# The repo as install.sh linked it (the same path, so re-running it changes nothing)
+REPO=${$(readlink ~/.zshrc):h}
 T=~/dotfiles-test
 mkdir -p $T && cd $T || return 1
 command rm -f ~/.*.backup-*(N)   # install.sh's, from setting up this folder
 
 # --- dotfiles ------------------------------------------------------------------------------
-dotfiles && expect "dotfiles goes to the repo" $REPO $PWD
+dotfiles && [[ $PWD -ef $REPO ]] || fail "dotfiles goes to the repo" "went to $PWD"
 cd $T
 has "dotfiles help" "dotfiles doctor" "$(dotfiles help)"
 dotfiles nonsense 2>/dev/null && fail "dotfiles nonsense" "should fail"
@@ -109,6 +110,9 @@ command rm ~/.zshrc.backup-20240101-120000
 # A bare repo stands in for GitHub; "mine" is the dotfiles on this Mac, and
 # "theirs" is where new commits come from.
 git clone -q --bare $REPO $T/github.git
+# CI checks out a detached commit; give the stand-in a main branch to track
+git -C $T/github.git update-ref refs/heads/main "$(git -C $REPO rev-parse HEAD)"
+git -C $T/github.git symbolic-ref HEAD refs/heads/main
 git clone -q $T/github.git $T/mine
 git clone -q $T/github.git $T/theirs
 _DOTFILES_DIR=$T/mine
