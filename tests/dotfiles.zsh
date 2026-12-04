@@ -38,7 +38,7 @@ for line in "${(@f)$(<$REPO/macos.sh)}"; do
   applied+=("$w[3] $w[4]" $v)
 done
 (( ${#applied} >= 30 )) || fail "reading macos.sh" "found only ${#applied} settings"
-_dotfiles_defaults() { [[ $1 == -currentHost ]] && shift; [[ -n ${applied[$2 $3]+x} ]] && print -r -- ${applied[$2 $3]}; }
+_dotfiles_domain() { reply=(); local k; for k in ${(k)applied}; do [[ ${k%% *} == $2 ]] && reply+=("${k#* }" "$applied[$k]"); done; }
 
 out=$(dotfiles doctor 2>&1); st=$?
 expect "doctor passes on a good setup" 0 $st
@@ -78,11 +78,11 @@ has "doctor finds another login shell" "fix     your login shell is /bin/bash, n
 _dotfiles_login_shell() { REPLY=/bin/zsh; }
 
 # macos.sh: never run, or run and then a setting or two changed
-_dotfiles_defaults() { return 1; }
+_dotfiles_domain() { reply=(); }
 out=$(dotfiles doctor 2>&1) && fail "doctor before macos.sh" "should fail"
 has "doctor finds macos.sh not applied" "fix     macOS preferences from macos.sh aren't applied" "$out"
 applied+=("com.apple.dock tilesize" 64 "com.apple.finder FXPreferredViewStyle" icnv "com.apple.dock show-recents" 1)
-_dotfiles_defaults() { [[ $1 == -currentHost ]] && shift; [[ -n ${applied[$2 $3]+x} ]] && print -r -- ${applied[$2 $3]}; }
+_dotfiles_domain() { reply=(); local k; for k in ${(k)applied}; do [[ ${k%% *} == $2 ]] && reply+=("${k#* }" "$applied[$k]"); done; }
 out=$(dotfiles doctor 2>&1)
 expect "a changed preference isn't a failure" 0 $?
 has "doctor counts changed preferences" "note    3 of the " "$out"

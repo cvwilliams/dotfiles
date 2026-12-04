@@ -69,14 +69,17 @@ autoload -U colors && colors
 # --- Git segment ----------------------------------------------------------------
 #   🌿 branch|action   = conflicts  * unstaged  + staged  ? untracked
 #   ↑ahead ↓behind the upstream     $N stashes
-# One `git status` call per prompt (about 10 ms), instead of zsh's vcs_info,
-# which runs several git commands (about 60 ms). Outside a repo no git command
-# runs at all, because the .git folder is found by walking up from $PWD.
-typeset -g _prompt_git_msg="" _prompt_repo_root=""
-_prompt_git() {
-  _prompt_git_msg="" _prompt_repo_root=""
+# One `git status` call per prompt (about 10 ms in a small repo, far more in a
+# big one), instead of zsh's vcs_info, which runs several git commands. Outside
+# a repo no git command runs at all, because the .git folder is found by
+# walking up from $PWD. The prompt doesn't wait for git status: see "In the
+# background" below.
+typeset -g _prompt_git_msg="" _prompt_repo_root="" _prompt_gitdir=""
 
-  # Find the .git folder (or, in a worktree/submodule, the .git file pointing to it)
+# Find the repo: its top folder and .git folder (or, in a worktree/submodule,
+# where its .git file points). Returns 1 outside a repo.
+_prompt_find_repo() {
+  _prompt_repo_root="" _prompt_gitdir=""
   local dir=$PWD gitdir=""
   while :; do
     if [[ -d $dir/.git ]]; then
@@ -86,10 +89,17 @@ _prompt_git() {
       [[ $gitdir == /* ]] || gitdir=$dir/$gitdir
       break
     fi
-    [[ $dir == / ]] && return
+    [[ $dir == / ]] && return 1
     dir=${dir:h}
   done
-  _prompt_repo_root=$dir
+  _prompt_repo_root=$dir _prompt_gitdir=$gitdir
+}
+
+# The whole git segment, from git status -> $_prompt_git_msg
+_prompt_git() {
+  _prompt_git_msg=""
+  _prompt_find_repo || return
+  local gitdir=$_prompt_gitdir
 
   # --porcelain=v2 gives branch, upstream ahead/behind and per-file states in
   # one call. GIT_OPTIONAL_LOCKS=0 keeps it from locking the index while other
@@ -158,6 +168,56 @@ _prompt_git() {
   _prompt_git_msg+=$stash
   return 0
 }
+
+# Just the branch, read from .git/HEAD with no git command: shown at once in a
+# repo the prompt hasn't seen yet, until git status has finished
+_prompt_git_quick() {
+  local head=""
+  [[ -r $_prompt_gitdir/HEAD ]] && head=$(<$_prompt_gitdir/HEAD)
+  if [[ $head == 'ref: refs/heads/'* ]]; then head=${head#ref: refs/heads/}
+  else head=${head[1,7]}; fi
+  _prompt_git_msg=" %F{magenta}🌿 ${head//\%/%%}%f"
+}
+
+# --- In the background --------------------------------------------------------------
+# Before each prompt, the repo is found (no git command), and git status starts
+# in the background (a process substitution). The prompt shows straight away,
+# with the last segment for this repo (or the branch alone, in a new repo), and
+# is redrawn when git status is done: zle -F calls _prompt_git_done once its
+# output can be read, which in a small repo is before you've started typing.
+typeset -g _prompt_git_fd="" _prompt_git_for=""
+_prompt_git_start() {
+  # A check still running for an earlier prompt is dropped
+  if [[ -n $_prompt_git_fd ]]; then
+    zle -F $_prompt_git_fd 2>/dev/null
+    exec {_prompt_git_fd}<&-
+    _prompt_git_fd=""
+  fi
+  if ! _prompt_find_repo; then
+    _prompt_git_msg="" _prompt_git_for=""
+    return 0
+  fi
+  if [[ $_prompt_git_for != $_prompt_repo_root ]]; then
+    _prompt_git_quick
+    _prompt_git_for=$_prompt_repo_root
+  fi
+  exec {_prompt_git_fd}< <(_prompt_git; print -rn -- "$_prompt_git_msg")
+  zle -F -w $_prompt_git_fd _prompt_git_done
+}
+_prompt_git_done() {
+  local -i fd=$1
+  local msg=""
+  IFS= read -r -d '' -u $fd msg
+  zle -F $fd
+  exec {fd}<&-
+  (( fd == _prompt_git_fd )) || return 0
+  _prompt_git_fd=""
+  if [[ $msg != "$_prompt_git_msg" ]]; then
+    _prompt_git_msg=$msg
+    zle reset-prompt
+  fi
+}
+zle -N _prompt_git_done
 
 # --- Folder -----------------------------------------------------------------------
 # Inside a repo the path starts at the repo (dotfiles/tests, dotfiles/…/b/c);
@@ -235,7 +295,11 @@ _cmd_timer_start() {
 _prompt_precmd() {
   local -i last_status=$?   # first: the exit status of the command that just ran
   _prompt_status $last_status
-  _prompt_git
+  # The arrow's color is decided here, not with %(?..) in the prompt: the
+  # prompt is redrawn later (when git status is done), and by then $? is no
+  # longer the command's
+  if (( last_status )); then _prompt_arrow='%F{red}❯%f'; else _prompt_arrow='%F{green}❯%f'; fi
+  _prompt_git_start
   _prompt_dir
   PROMPT=$_prompt_full      # the transient prompt shortened it; restore it
   if [[ -n $CMD_START_TIME ]]; then
@@ -273,14 +337,15 @@ add-zsh-hook precmd _prompt_extra
 
 setopt PROMPT_SUBST
 
-_prompt_full='%F{cyan}${_prompt_dir_msg}%f${_prompt_git_msg}${_prompt_extra_msg} ${_prompt_status_msg}%(?.%F{green}.%F{red})❯%f '
+typeset -g _prompt_arrow='%F{green}❯%f'
+_prompt_full='%F{cyan}${_prompt_dir_msg}%f${_prompt_git_msg}${_prompt_extra_msg} ${_prompt_status_msg}${_prompt_arrow} '
 PROMPT=$_prompt_full
 
 # --- Transient prompt -------------------------------------------------------------------
 # When you press Enter, the prompt you typed at is redrawn as just "❯ command",
 # so scrollback shows your commands without repeated folders and branches.
 # precmd puts the full prompt back before the next one is drawn.
-_prompt_short='%(?.%F{green}.%F{red})❯%f '
+_prompt_short='${_prompt_arrow} '
 _prompt_transient() {
   [[ $PROMPT == $_prompt_short ]] && return 0
   PROMPT=$_prompt_short
@@ -324,9 +389,18 @@ bindkey "^[OB" down-line-or-beginning-search
 #   'strings'     yellow      -options     cyan      $variables   magenta
 #   # comments    grey        | & ; operators  bold
 # ------------------------------------------------------------------------------
+# zsh redraws for many reasons besides typing (moving the cursor, menus), so
+# the line is only colored again when it has changed. Pasted text longer than
+# HIGHLIGHT_MAX_CHARS (default 1000) is colored up to there, so typing stays
+# instant even after a huge paste.
+: ${HIGHLIGHT_MAX_CHARS:=1000}
+typeset -g _highlight_last=""
 _highlight_line() {
+  [[ $BUFFER == "$_highlight_last" ]] && return 0
+  _highlight_last=$BUFFER
   region_highlight=()
   local -i i=1 n=${#BUFFER} start expect_cmd=1 after_wrapper=0
+  (( n > HIGHLIGHT_MAX_CHARS )) && n=HIGHLIGHT_MAX_CHARS
   local ch word q target
   # Words that can start a command besides programs, aliases, functions, builtins
   local -a reserved=(if then else elif fi for while until do done case esac
@@ -437,18 +511,33 @@ _highlight_line() {
 }
 zle -N zle-line-pre-redraw _highlight_line
 # Also color a line that starts out filled in (Esc-q push-line, print -z), which
-# otherwise stays plain until the first keystroke
-zle -N zle-line-init _highlight_line
+# otherwise stays plain until the first keystroke. A new line always starts
+# fresh, even when it holds the same text as the last one.
+_highlight_line_init() { _highlight_last=$'\0'; _highlight_line; }
+zle -N zle-line-init _highlight_line_init
 
 # Functions, the toolbox and aliases live in their own files next to this one
 # in the dotfiles repo. ${(%):-%x} is this file's path; :A follows the ~/.zshrc
 # symlink to the repo. Functions load first so aliases can't rewrite the
 # commands inside them.
+#
+# zsh reads a compiled copy of a file (file.zwc, made by zcompile) instead of
+# the file itself when the copy is newer, which saves parsing them in every new
+# shell (about 3 ms). Copies older than their file are remade in the background
+# for the next shell; each is written under a temporary name and renamed, so a
+# half-written one is never read. They aren't in git (.gitignore).
 () {
   local dir=${${(%):-%x}:A:h} f
   for f in "$dir"/functions.zsh "$dir"/toolbox/toolbox.zsh "$dir"/aliases.zsh; do
     if [[ -f "$f" ]]; then source "$f"; fi
   done
+  local -a stale=()
+  for f in "$dir"/{functions,aliases}.zsh(N) "$dir"/toolbox/*.zsh(N); do
+    [[ $f.zwc -nt $f ]] || stale+=("$f")
+  done
+  if (( ${#stale} )); then
+    { for f in $stale; do zcompile "$f.$$.zwc" "$f" && zf_mv -f "$f.$$.zwc" "$f.zwc"; done } >/dev/null 2>&1 &!
+  fi
 }
 
 # ==============================================================================
@@ -486,7 +575,8 @@ if [[ "$OSTYPE" == darwin* && "$TERM_PROGRAM" == "Apple_Terminal" ]]; then
       _theme_read $REPLY; _appearance_theme_name=$_theme[name]
     fi
     local profile="$_appearance_theme_name Light" fallback="Clear Light"
-    if [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null)" == Dark ]]; then
+    _theme_mode   # cheap: asks macOS only when its preferences file has changed
+    if [[ $REPLY == dark ]]; then
       profile="$_appearance_theme_name Dark" fallback="Clear Dark"
     fi
     _terminal_profile_installed "$profile" || profile=$fallback

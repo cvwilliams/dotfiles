@@ -8,6 +8,7 @@
 [core]
 	editor = vim
 	excludesFile = ~/.gitignore_global   # Ignore .DS_Store, swap files, .env everywhere
+	untrackedCache = true        # Remember which folders have no new files: faster git status in big repos
 
 [status]
 	showUntrackedFiles = all     # List files inside new folders, not just the folder

@@ -130,16 +130,36 @@ Any of cat's own options (-n, -b, -s, -v, -e, -t, -u, -l) runs the normal cat.
 To print a binary file or skip all of this: command cat file"
 }
 
+# A new empty temporary file -> REPLY. Made with builtins (no mktemp to
+# start), and opened with O_EXCL so it can't be a file or link already there.
+_cat_tmpfile() {
+  local fd
+  REPLY=${TMPDIR:-/tmp}/cat.$$.$RANDOM$RANDOM
+  sysopen -w -o excl,creat -m 600 -u fd -- $REPLY 2>/dev/null || return 1
+  exec {fd}>&-
+}
+
 # Colored lines of a file, one per line, via Vim (empty output if it fails)
 _cat_highlight() {   # _cat_highlight <file> [language]
   local tmp lang=${2//[^A-Za-z0-9_+-]/}
-  tmp=$(mktemp -t cat-highlight) || return 1
+  _cat_tmpfile || return 1; tmp=$REPLY
   vim -N -u "$_DOTFILES_DIR/vimrc" -i NONE -n -es \
       ${lang:+-c "set filetype=$lang"} \
       -S "$_DOTFILES_DIR/vim/cat-highlight.vim" \
       -c "call g:CatHighlight('$tmp')" -c 'qa!' -- "$1" </dev/null >/dev/null 2>&1
-  command cat -- "$tmp"
-  command rm -f -- "$tmp"
+  [[ -s $tmp ]] && print -r -- "$(<$tmp)"
+  zf_rm -f -- "$tmp"
+}
+
+# Does a file look binary? Like git and less: a zero byte in its first 8 KB.
+# Text in UTF-16 has zero bytes too, so `file` gets the final word on those.
+_cat_is_binary() {
+  local fd chunk=""
+  sysopen -r -u fd -- "$1" 2>/dev/null || return 1
+  sysread -i $fd -s 8192 chunk 2>/dev/null
+  exec {fd}<&-
+  [[ $chunk == *$'\0'* ]] || return 1
+  [[ "$(file --brief --mime-encoding -- "$1")" == binary ]]
 }
 
 _cat_render() {
@@ -186,11 +206,13 @@ _cat_render() {
   if (( hl )); then _theme_line_bg; hlbg=$REPLY; fi   # the theme's current-line color
 
   local out="" name src tmp="" left right rule_top rule_mid rule_end
+  local -a st
+  local -i size
   for f in $files; do
     name=$f
     if [[ $f == - ]]; then
-      tmp=$(mktemp -t cat-stdin) || return 1
-      command cat > "$tmp"
+      _cat_tmpfile || return 1; tmp=$REPLY
+      command cat >| "$tmp"
       src=$tmp name=STDIN
     elif [[ -d $f ]]; then
       out+=$'\e[1m'"$f"$'\e[0m is a folder:\n'"$(CLICOLOR_FORCE=1 ls -G -- "$f")"$'\n'
@@ -203,7 +225,7 @@ _cat_render() {
     fi
 
     # Rules are repeated with printf, which counts characters correctly in any locale
-    left=$(printf '─%.0s' {1..$((numw + 3))}) right=$(printf '─%.0s' {1..$((width - numw - 4))})
+    printf -v left '─%.0s' {1..$((numw + 3))}; printf -v right '─%.0s' {1..$((width - numw - 4))}
     rule_top="${dim}${left}┬${right}${reset}"
     rule_mid="${dim}${left}┼${right}${reset}"
     rule_end="${dim}${left}┴${right}${reset}"
@@ -211,9 +233,18 @@ _cat_render() {
 
     if [[ ! -s $src ]]; then
       (( plain )) || out+="${dim}${(l:numw+3:: :)}│${reset} <EMPTY>"$'\n'
-    elif [[ "$(file --brief --mime-encoding -- "$src")" == binary ]]; then
-      out+="${(l:numw+3:: :)}"$'\e[33m'"<binary: $(file --brief -- "$src"), $(command wc -c < "$src" | tr -d ' ') bytes; not printed>${reset}"$'\n'
+    elif _cat_is_binary "$src"; then
+      zstat -A st +size -- "$src"; size=$st[1]
+      out+="${(l:numw+3:: :)}"$'\e[33m'"<binary: $(file --brief -- "$src"), $size bytes; not printed>${reset}"$'\n'
     else
+      # Git change markers come from `git diff`, started now so it runs while
+      # Vim colors the file (a process substitution runs in the background)
+      local diff_fd=""
+      if (( ! plain )) && [[ -z $tmp || $src != $tmp ]]; then
+        exec {diff_fd}< <(git -C "${src:h}" diff --no-color --no-ext-diff -U0 -- "${src:t}" 2>/dev/null)
+      fi
+      zstat -A st +size -- "$src"; size=$st[1]
+
       # The text, one array element per line (keeping blank and final lines)
       local -a lines shown
       local line
@@ -223,7 +254,7 @@ _cat_render() {
       if (( showall )); then
         shown=("${(@f)$(command cat -v -- "$src" \
           | sed -e 's/ /·/g' -e $'s/\t/→   /g' -e 's/\^M$/␍/' -e 's/$/␊/')}")
-      elif (( $(command wc -c < "$src") <= CAT_HIGHLIGHT_MAX_BYTES )); then
+      elif (( size <= CAT_HIGHLIGHT_MAX_BYTES )); then
         shown=("${(@f)$(_cat_highlight "$src" "$lang")}")
         (( ${#shown} == ${#lines} )) || shown=("${lines[@]}")   # fall back if Vim failed
       else
@@ -233,10 +264,12 @@ _cat_render() {
       # Git change markers: + added, ~ modified, _ lines deleted below this one
       local -A mark
       mark=()
-      if (( ! plain )) && [[ -z $tmp || $src != $tmp ]]; then
-        local hunk
+      if [[ -n $diff_fd ]]; then
+        local hunk diff=""
         local -i old new start i
-        for hunk in ${(f)"$(git -C "${src:h}" diff --no-color --no-ext-diff -U0 -- "${src:t}" 2>/dev/null)"}; do
+        IFS= read -r -d '' -u $diff_fd diff
+        exec {diff_fd}<&-
+        for hunk in ${(f)diff}; do
           [[ $hunk =~ '^@@ -[0-9]+(,([0-9]+))? \+([0-9]+)(,([0-9]+))? @@' ]] || continue
           old=${match[2]:-1} start=${match[3]} new=${match[5]:-1}
           if (( old == 0 )); then
@@ -270,7 +303,7 @@ _cat_render() {
       done
     fi
     (( plain )) || out+="$rule_end"$'\n'
-    [[ -n $tmp ]] && command rm -f -- "$tmp" && tmp=""
+    [[ -n $tmp ]] && zf_rm -f -- "$tmp" && tmp=""
   done
 
   if [[ $paging == never ]] || [[ ! -t 1 && $paging != always ]]; then
@@ -712,7 +745,7 @@ _lt_render() {
 zmodload zsh/datetime zsh/system zsh/mathfunc 2>/dev/null
 # zsh's built-in mv/chmod/mkdir, under zf_ names only (the normal commands are
 # untouched): this runs on every cd, so it avoids starting any process
-zmodload -F zsh/files b:zf_mv b:zf_chmod b:zf_mkdir 2>/dev/null
+zmodload -F zsh/files b:zf_mv b:zf_chmod b:zf_mkdir b:zf_rm 2>/dev/null
 autoload -Uz add-zsh-hook
 
 # The database is one "path|rank|time" line per entry. A cd only appends a
@@ -1477,9 +1510,39 @@ _theme_read() {      # _theme_read <theme>
 }
 
 # dark or light, as macOS is set
+#
+# Asking macOS (`defaults read`) takes about 4 ms, so the answer is kept with
+# the time macOS last wrote its global preferences file, where the setting
+# lives, and macOS is only asked again once that file changes (checked with
+# the zstat builtin, which takes microseconds). The answer is also saved to a
+# small file that new shells and Vim read, so they don't ask either. As a
+# safety net, a shell asks again at least once a minute.
+typeset -g _theme_prefs_file=~/Library/Preferences/.GlobalPreferences.plist
+typeset -g _theme_mode_file=${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/appearance
+typeset -g _theme_mode_seen=""      # "<prefs file time> <dark|light>"
+typeset -gi _theme_mode_asked=-999  # $SECONDS when macOS was last asked
 _theme_mode() {      # -> REPLY
+  local -a st
+  zstat -A st +mtime -- $_theme_prefs_file 2>/dev/null || st=(none)
+  if (( SECONDS - _theme_mode_asked < 60 )) && [[ ${_theme_mode_seen% *} == $st[1] ]]; then
+    REPLY=${_theme_mode_seen#* }; return 0
+  fi
+  # Another shell may have asked since the file last changed
+  if [[ -z $_theme_mode_seen && -r $_theme_mode_file ]]; then
+    local saved=$(<$_theme_mode_file)
+    if [[ ${saved% *} == $st[1] && ${saved#* } == (dark|light) ]]; then
+      _theme_mode_seen=$saved _theme_mode_asked=$SECONDS
+      REPLY=${saved#* }; return 0
+    fi
+  fi
   REPLY=light
   [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null)" == Dark ]] && REPLY=dark
+  _theme_mode_asked=$SECONDS
+  if [[ $_theme_mode_seen != "$st[1] $REPLY" ]]; then
+    _theme_mode_seen="$st[1] $REPLY"
+    [[ $st[1] == none ]] || { zf_mkdir -p ${_theme_mode_file:h} 2>/dev/null; print -r -- $_theme_mode_seen >| $_theme_mode_file; } 2>/dev/null
+  fi
+  return 0
 }
 
 # A true-color escape for #RRGGBB: 38 for text, 48 for background. Hex digits
@@ -1644,8 +1707,31 @@ _dotfiles_line() {
   for hint in "$@"; do printf '        %s%s%s\n' "$dim" "$hint" "$off"; done
 }
 
-# Stand-ins the tests replace: what macOS has for a setting, the login shell
-_dotfiles_defaults() { defaults "$@" 2>/dev/null; }
+# Stand-ins the tests replace: the settings macOS has, the login shell
+#
+# A preferences domain's top-level settings -> reply (key value ...), from one
+# `defaults export` (reading settings one at a time costs a `defaults` run, about
+# 4 ms, each). true/false come back as 1/0, like `defaults read` gives them;
+# nested settings (dictionaries, lists) are left out.
+_dotfiles_domain() {   # _dotfiles_domain <-currentHost or ""> <domain>
+  local line key=""
+  reply=()
+  for line in "${(@f)$(defaults ${1:+$1} export $2 - 2>/dev/null)}"; do
+    if [[ $line == $'\t<key>'*'</key>' ]]; then
+      key=${${line#$'\t<key>'}%'</key>'}
+      continue
+    fi
+    [[ -n $key ]] || continue
+    case $line in
+      $'\t<true/>')  reply+=("$key" 1) ;;
+      $'\t<false/>') reply+=("$key" 0) ;;
+      $'\t<'(integer|real|string)'>'*'</'*)
+        line=${${line#*>}%</*}
+        reply+=("$key" "${${${line//&lt;/<}//&gt;/>}//&amp;/&}") ;;
+    esac
+    key=""
+  done
+}
 _dotfiles_login_shell() { REPLY=${$(dscl . -read "/Users/$USER" UserShell 2>/dev/null)##* }; }
 # Is a Terminal.app profile installed? (reads Terminal's settings file)
 _dotfiles_has_profile() {
@@ -1654,28 +1740,36 @@ _dotfiles_has_profile() {
 }
 
 # The settings macos.sh applies, compared with what macOS has. Each
-# `defaults write <domain> <key> -<type> <value>` line in it is read back.
+# `defaults write <domain> <key> -<type> <value>` line in it is read back, one
+# `defaults export` per domain.
 # -> reply: the keys that differ; REPLY: how many settings were checked
 _dotfiles_macos_differs() {
   setopt local_options extended_glob
-  local line got want type
-  local -a w host
+  local line got want type host place k v
+  local -a w differ
+  local -A have loaded
   integer checked=0
-  reply=()
   for line in "${(@f)$(<$_DOTFILES_DIR/macos.sh)}"; do
     [[ $line == [[:space:]]#defaults\ * ]] || continue
     w=("${(@Q)${(Z+C+)line}}")                 # shell words, comment dropped
-    host=(); [[ $w[2] == -currentHost ]] && { host=(-currentHost); w[2]=(); }
+    host=""; [[ $w[2] == -currentHost ]] && { host=-currentHost; w[2]=(); }
     [[ $w[2] == write && ${#w} == 6 && $w[3]$w[4] != *'$'* ]] || continue   # skip loops over "$domain"
-    type=$w[5] want=${w[6]//\$HOME/$HOME}
-    got=$(_dotfiles_defaults $host read $w[3] $w[4])
+    type=$w[5] want=${w[6]//\$HOME/$HOME} place="$host $w[3]"
+    if (( ! ${+loaded[$place]} )); then
+      loaded[$place]=1
+      _dotfiles_domain "$host" $w[3]
+      for k v in "${reply[@]}"; do have[$place/$k]=$v; done
+    fi
+    got=${have[$place/$w[4]]-}
     (( checked++ ))
     case $type in
       -bool)  [[ $want == true ]] && want=1 || want=0 ;;
-      -int|-float) [[ $got == [0-9.-]## ]] && (( got == want )) && continue; reply+=($w[4]); continue ;;
+      # Decimals are stored with float precision (0.3 as 0.30000001...)
+      -int|-float) [[ $got == [0-9.-]## ]] && (( abs(got - want) < 1e-6 )) && continue; differ+=($w[4]); continue ;;
     esac
-    [[ $got == "$want" ]] || reply+=($w[4])
+    [[ $got == "$want" ]] || differ+=($w[4])
   done
+  reply=($differ)
   REPLY=$checked
 }
 
