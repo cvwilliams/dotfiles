@@ -137,6 +137,12 @@ out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/
 $out"
 pass "themes"
 
+# dotfiles doctor and dotfiles update, against a stand-in for GitHub (tests/dotfiles.zsh)
+out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/dotfiles.zsh'" </dev/null 2>&1)" \
+  || fail "dotfiles doctor / update:
+$out"
+pass "dotfiles doctor and update"
+
 # --- Vim ----------------------------------------------------------------------
 # Vim needs a terminal to load plugins normally, so run it under script(1)
 # and record any error messages to a file.
