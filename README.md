@@ -56,6 +56,11 @@ shows the version that matches your theme.*
   scrollback shows commands instead of repeated folders and branches (a
   "transient prompt"). All of it is plain zsh, with no prompt framework.
 
+  The prompt never waits for git: it shows at once (with just the branch, read
+  from `.git/HEAD`, in a repo it hasn't seen yet), while `git status` runs in
+  the background, and fills in the rest when that's done. In a small repo
+  that's before you've started typing; in a big one, you can type straight away.
+
 - Run time shown for commands that take 3 seconds or more (`⏱️ 2m 5s`). Commands
   taking 30 seconds or more also post a macOS notification if you've switched
   to another app; change the threshold with `PROMPT_NOTIFY_SECONDS` in
@@ -64,7 +69,9 @@ shows the version that matches your theme.*
   command turns green if it exists and red if it doesn't (programs, aliases,
   functions, paths to executables, and folders you can `cd` into by name).
   Options are cyan, strings yellow, `$variables` magenta, comments grey and
-  `|` `&&` `;` bold. It's tested by `tests/highlight.zsh`.
+  `|` `&&` `;` bold. It's tested by `tests/highlight.zsh`. It only recolors
+  when the line has changed, and colors the first 1,000 characters of a very
+  long paste (`HIGHLIGHT_MAX_CHARS`), so typing never lags.
 - In macOS Terminal, **switches the Terminal profile to match light/dark mode**,
   using the chosen theme's profiles so the shell matches Vim
 
@@ -376,6 +383,7 @@ eject things show what they'll do and ask first (`-y` skips the question), and
 - `main` as the default branch, vim as the editor
 - Safer defaults: fast-forward-only pulls, auto-pruned remote branches, first
   push of a new branch sets up tracking automatically
+- Faster `git status` in big repos (`core.untrackedCache`)
 - Easier-to-read diffs and conflicts: histogram diffs, moved lines highlighted,
   `zdiff3` conflict markers, remembered conflict resolutions (`rerere`)
 - Aliases: `git st`, `git lg` (graph log), `git last`, `git undo` (undo last
@@ -501,6 +509,27 @@ mv ~/.gitconfig.backup-<timestamp> ~/.gitconfig   # if a backup exists
 mv ~/.vimrc.backup-<timestamp> ~/.vimrc
 mv ~/.zprofile.backup-<timestamp> ~/.zprofile
 mv ~/.zshrc.backup-<timestamp> ~/.zshrc
+```
+
+## Speed
+
+Everything here is built to feel instant. Measured on the Mac it was built on:
+
+| | |
+|---|---|
+| A new shell | about 18 ms (a bare `zsh -f` takes 2 ms) |
+| The prompt, before it shows | about 1 ms; git status follows in the background |
+| Coloring a line as you type | about 0.3 ms per keystroke |
+| Vim, start to quit | about 17 ms |
+| `cat` of a 550-line file, colored | about 57 ms |
+
+Some of how: new shells read compiled copies of the zsh files (`zcompile`,
+made automatically in the background), and the light/dark setting is read from
+macOS only when its preferences file changes; the answer is shared with new
+shells and Vim through `~/.cache/dotfiles/appearance`. To measure on your Mac:
+
+```bash
+zsh -i ~/Projects/dotfiles/tests/bench.zsh
 ```
 
 ## Testing

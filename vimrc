@@ -295,8 +295,25 @@ function! s:ApplyColors() abort
 endfunction
 
 " --- Follow the macOS appearance setting ---
-" `defaults read -g AppleInterfaceStyle` prints "Dark" in dark mode and fails in light mode.
+" `defaults read -g AppleInterfaceStyle` prints "Dark" in dark mode and fails in
+" light mode. Asking takes a few milliseconds, so the shell saves the answer
+" with the time macOS last wrote its global preferences file, where the setting
+" lives (see _theme_mode in functions.zsh). While that time still matches, the
+" answer holds and macOS isn't asked; as a safety net it's asked once a minute.
 let s:appearance_cmd = 'defaults read -g AppleInterfaceStyle 2>/dev/null || echo Light'
+let s:prefs_file = expand('~/Library/Preferences/.GlobalPreferences.plist')
+let s:mode_file = (empty($XDG_CACHE_HOME) ? expand('~/.cache') : $XDG_CACHE_HOME) . '/dotfiles/appearance'
+let s:prefs_time = -2
+let s:asked_at = 0
+
+" The shell's saved answer while it still holds: 'dark', 'light' or ''
+function! s:SavedAppearance() abort
+  let saved = filereadable(s:mode_file) ? split(get(readfile(s:mode_file, '', 1), 0, '')) : []
+  if len(saved) == 2 && saved[0] ==# string(getftime(s:prefs_file)) && saved[1] =~# '^\(dark\|light\)$'
+    return saved[1]
+  endif
+  return ''
+endfunction
 
 function! s:SetBackground(mode) abort
   if a:mode !=# &background
@@ -310,20 +327,31 @@ function! s:OnAppearance(channel, msg) abort
   call s:SetBackground(a:msg =~? 'dark' ? 'dark' : 'light')
 endfunction
 
-" Ask macOS in the background so vim never pauses while checking. A new theme
-" choice (from the `theme` command) is picked up at the same time.
+" Every few seconds: pick up a new theme choice (from the `theme` command), and
+" ask macOS in the background (so Vim never pauses) once its preferences file
+" has changed
 function! s:CheckAppearance(...) abort
   if getftime(s:theme_choice) != s:theme_time
     call s:LoadTheme()
     call s:ApplyColors()
     redraw!
   endif
+  let t = getftime(s:prefs_file)
+  if t == s:prefs_time && localtime() - s:asked_at < 60
+    return
+  endif
+  let s:prefs_time = t
+  let s:asked_at = localtime()
   call job_start(['sh', '-c', s:appearance_cmd], {'out_cb': function('s:OnAppearance')})
 endfunction
 
 if has('mac') && executable('defaults')
-  " Check once at startup (synchronously, so the first screen has the right colors)
-  let &background = system(s:appearance_cmd) =~? 'dark' ? 'dark' : 'light'
+  " At startup the first screen needs the right colors, so if there's no saved
+  " answer, ask macOS directly (synchronously) this once
+  let s:prefs_time = getftime(s:prefs_file)
+  let s:asked_at = localtime()
+  let s:mode = s:SavedAppearance()
+  let &background = !empty(s:mode) ? s:mode : (system(s:appearance_cmd) =~? 'dark' ? 'dark' : 'light')
   if has('job') && has('timers')
     call timer_start(3000, function('s:CheckAppearance'), {'repeat': -1})  " every 3s
     augroup follow_os_appearance
