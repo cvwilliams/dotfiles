@@ -525,7 +525,9 @@ zle -N zle-line-init _highlight_line_init
 # the file itself when the copy is newer, which saves parsing them in every new
 # shell (about 3 ms). Copies older than their file are remade in the background
 # for the next shell; each is written under a temporary name and renamed, so a
-# half-written one is never read. They aren't in git (.gitignore).
+# half-written one is never read. -U compiles with aliases off: these files are
+# read before aliases.zsh defines any, and with them on, functions.zsh doesn't
+# even parse. The copies aren't in git (.gitignore).
 () {
   local dir=${${(%):-%x}:A:h} f
   for f in "$dir"/functions.zsh "$dir"/toolbox/toolbox.zsh "$dir"/aliases.zsh; do
@@ -536,7 +538,7 @@ zle -N zle-line-init _highlight_line_init
     [[ $f.zwc -nt $f ]] || stale+=("$f")
   done
   if (( ${#stale} )); then
-    { for f in $stale; do zcompile "$f.$$.zwc" "$f" && zf_mv -f "$f.$$.zwc" "$f.zwc"; done } >/dev/null 2>&1 &!
+    { for f in $stale; do zcompile -U "$f.$$.zwc" "$f" && zf_mv -f "$f.$$.zwc" "$f.zwc"; done } >/dev/null 2>&1 &!
   fi
 }
 

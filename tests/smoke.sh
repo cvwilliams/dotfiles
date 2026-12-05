@@ -26,6 +26,7 @@ done
 bash -n "$REPO/install.sh" || fail "install.sh has a syntax error"
 bash -n "$REPO/macos.sh" || fail "macos.sh has a syntax error"
 bash -n "$REPO/bootstrap.sh" || fail "bootstrap.sh has a syntax error"
+bash -n "$REPO/uninstall.sh" || fail "uninstall.sh has a syntax error"
 bash -n "$REPO/terminal/install-profiles.sh" || fail "terminal/install-profiles.sh has a syntax error"
 # Every theme builds a light and a dark Terminal profile
 profiles="$TEST_HOME/profiles" && mkdir -p "$profiles"
@@ -79,6 +80,19 @@ out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c 'print -r -- "status=
 [[ "$out" == "status=0" ]] || fail "zsh startup printed or failed:
 $out"
 pass "zsh starts cleanly"
+
+# New shells compile the zsh files (.zwc) in the background for the next one.
+# The compiled files are caches, so removing them here is harmless.
+rm -f "$REPO"/*.zwc "$REPO"/toolbox/*.zwc
+HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c exit </dev/null >/dev/null 2>&1
+for _ in {1..50}; do [[ -s "$REPO/functions.zsh.zwc" && -s "$REPO/toolbox/mac.zsh.zwc" ]] && break; sleep 0.1; done
+for f in functions aliases toolbox/toolbox toolbox/mac; do
+  [[ "$REPO/$f.zsh.zwc" -nt "$REPO/$f.zsh" ]] || fail "a new shell didn't compile $f.zsh"
+done
+out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c 'print -r -- "status=$?"' </dev/null 2>&1)"
+[[ "$out" == "status=0" ]] || fail "zsh startup with the compiled files printed or failed:
+$out"
+pass "zsh files are compiled for faster startup"
 
 # aliases.zsh and functions.zsh are found through the ~/.zshrc symlink
 # (Global aliases like G expand anywhere on a command line, so check them via
@@ -142,6 +156,13 @@ out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/
   || fail "dotfiles doctor / update:
 $out"
 pass "dotfiles doctor and update"
+
+# --- uninstall.sh -------------------------------------------------------------
+# On a copy of the repo, in new home folders (tests/uninstall.sh)
+out="$(bash "$REPO/tests/uninstall.sh" "$TEST_HOME/uninstall" 2>&1)" \
+  || fail "uninstall.sh:
+$out"
+pass "uninstall.sh puts things back and deletes the caches"
 
 # --- Vim ----------------------------------------------------------------------
 # Vim needs a terminal to load plugins normally, so run it under script(1)
