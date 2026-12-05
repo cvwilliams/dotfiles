@@ -48,7 +48,8 @@ fi
 
 # --- The plan -------------------------------------------------------------------
 actions=()   # "kind|path|extra", carried out in order
-plan() { actions+=("$1|$2|${3:-}"); }
+work=0       # how many of them change something (files that are kept don't)
+plan() { actions+=("$1|$2|${3:-}"); [[ "$1" == keep ]] || work=$((work + 1)); }
 
 # The links install.sh makes: `link <file in repo> <path under $HOME>` lines
 while read -r _ src dest _; do
@@ -103,9 +104,6 @@ describe() {
   esac
 }
 
-# Files that are kept aren't work to do
-work=0
-for a in ${actions[@]+"${actions[@]}"}; do [[ "$a" == keep\|* ]] || work=$((work + 1)); done
 if [[ $work -eq 0 ]]; then
   echo "Nothing to uninstall: no links into $(short "$DOTFILES") and no caches."
   exit 0

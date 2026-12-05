@@ -60,16 +60,16 @@ has "answering yes" "Done." "$out"
 [[ -f "$U/.gitconfig" && ! -L "$U/.gitconfig" ]] || fail "gitconfig" "the original wasn't put back"
 [[ "$(HOME="$U" git config user.name)" == "Test Person" ]] || fail "gitconfig" "git lost the name"
 for f in .vimrc .zprofile .gitignore_global .hushlogin; do
-  [[ -e "$U/$f" || -L "$U/$f" ]] && fail "links" "~/$f is still there"
+  [[ -e "$U/$f" || -L "$U/$f" ]] && fail "links" "$f is still there"
 done
 leftover=("$U"/.*.backup-*)
 [[ -e "${leftover[0]}" ]] && fail "backups" "still there: ${leftover[*]}"
 for f in .cache/dotfiles .config/dotfiles .zcompdump .zcompdump.zwc .zsh .local/state/zsh .local/state/toolbox .vim; do
-  [[ -e "$U/$f" ]] && fail "caches" "~/$f is still there"
+  [[ -e "$U/$f" ]] && fail "caches" "$f is still there"
 done
 [[ -e "$COPY/functions.zsh.zwc" || -e "$COPY/toolbox/mac.zsh.zwc" ]] && fail "caches" "compiled .zwc files are still in the repo"
 for f in .zsh_history .zshrc.local .local/share/emily/mine.cheat .gitconfig.local; do
-  [[ -e "$U/$f" ]] || fail "keeps yours" "~/$f was deleted"
+  [[ -e "$U/$f" ]] || fail "keeps yours" "$f was deleted"
 done
 [[ -x "$COPY/install.sh" ]] || fail "keeps the repo" "the repo was touched"
 # A new shell starts without the dotfiles
@@ -88,10 +88,10 @@ echo "# mine now" > "$U/.vimrc.tmp" && rm "$U/.vimrc" && mv "$U/.vimrc.tmp" "$U/
 out="$(HOME="$U" "$COPY/uninstall.sh" -y)"
 has "a file that isn't a link" "keep    ~/.vimrc (not a link into this repo)" "$out"
 [[ "$(cat "$U/.vimrc")" == "# mine now" ]] || fail "a file that isn't a link" "was changed"
-[[ -e "$U/.zshrc" || -L "$U/.zshrc" ]] && fail "nothing to put back" "~/.zshrc is still there"
+[[ -e "$U/.zshrc" || -L "$U/.zshrc" ]] && fail "nothing to put back" ".zshrc is still there"
 [[ "$(HOME="$U" git config user.name)" == "New Person" ]] || fail "no gitconfig backup" "git lost the name from ~/.gitconfig.local"
 # Installing again afterwards works
 HOME="$U" "$COPY/install.sh" >/dev/null
-[[ -L "$U/.zshrc" ]] || fail "installing again" "~/.zshrc isn't linked"
+[[ -L "$U/.zshrc" ]] || fail "installing again" ".zshrc isn't linked"
 
 exit $((failures > 0))
