@@ -324,6 +324,8 @@ it never falls out of step with them. It also mentions old `.backup` files
 `install.sh` left behind, and uncommitted changes in the repo. It changes
 nothing, and exits non-zero when something needs fixing.
 
+`dotfiles uninstall` undoes the install; see [Uninstall](#uninstall).
+
 `dotfiles update` gets the latest version. It lists the new commits, moves the
 repo forward to them, runs `install.sh` to link any new files, and reloads the
 shell. If `macos.sh` changed, it shows how to see what changed rather than
@@ -501,15 +503,29 @@ Afterwards, `dotfiles doctor` checks that everything is in place.
 
 ## Uninstall
 
-Remove the symlinks and restore a backup if you have one:
-
 ```bash
-rm ~/.gitconfig ~/.gitignore_global ~/.hushlogin ~/.vimrc ~/.zprofile ~/.zshrc
-mv ~/.gitconfig.backup-<timestamp> ~/.gitconfig   # if a backup exists
-mv ~/.vimrc.backup-<timestamp> ~/.vimrc
-mv ~/.zprofile.backup-<timestamp> ~/.zprofile
-mv ~/.zshrc.backup-<timestamp> ~/.zshrc
+dotfiles uninstall      # or: ~/Projects/dotfiles/uninstall.sh
 ```
+
+It lists what it will do and asks first (`-n` only lists, `-y` doesn't ask):
+
+- Removes the links `install.sh` made, and puts back the files they replaced
+  (the newest `.backup-<timestamp>` of each). Anything that isn't a link into
+  the repo is left alone.
+- If there was no `~/.gitconfig` to put back, it writes one that just
+  includes `~/.gitconfig.local`, so git keeps your name and email.
+- Deletes the caches and saved state the dotfiles made: `~/.cache/dotfiles`,
+  the saved theme in `~/.config/dotfiles`, the completion cache
+  (`~/.zcompdump`, `~/.zsh/cache`), `z`'s folder list, the toolbox's state
+  (such as `speedtest` history), Vim's undo files (`~/.vim/undo`), and the
+  compiled `.zwc` files in the repo.
+- Keeps what's yours: your shell history, `~/.gitconfig.local`,
+  `~/.zshrc.local`, `~/.zprofile.local`, your own cheat sheets in
+  `~/.local/share/emily`, and the repo itself.
+
+It doesn't undo `macos.sh` (change those back in System Settings) or remove the
+themes' Terminal profiles (Terminal > Settings > Profiles). If presentation mode
+is on, it asks you to run `present off` first, so your settings come back.
 
 ## Speed
 
@@ -556,7 +572,8 @@ right profile (against a stand-in, so your Terminal isn't touched), `z` ranks, m
 forgets folders correctly, `ll` shows the right order,
 git states, sizes and dates and `lt` the right tree for every option, the bat-style `cat` draws
 the right layout, colors, options and git markers while leaving pipes and
-cat's own options untouched, `dotfiles doctor` finds each kind of problem (a missing or
+cat's own options untouched, `uninstall.sh` puts back the files `install.sh` replaced, deletes
+every cache and leaves your own files and anything that isn't its link alone (on a copy of the repo), `dotfiles doctor` finds each kind of problem (a missing or
 misdirected link, a missing git email, another login shell, missing Terminal profiles, `macos.sh`
 not applied or changed since) and `dotfiles update` pulls, relinks and refuses to run over local
 changes, all against a stand-in for GitHub, with the weekly check starting only when it's due, Vim starts with no errors, `macos.sh` changes nothing without confirmation, and

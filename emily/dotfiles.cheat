@@ -33,6 +33,9 @@ dotfiles doctor
 # Update the dotfiles: shows what's new, pulls, relinks, reloads
 dotfiles update
 
+# Uninstall the dotfiles: remove the links, put back your files, delete the caches
+dotfiles uninstall
+
 # Re-link the dotfiles into your home folder
 ~/Projects/dotfiles/install.sh
 

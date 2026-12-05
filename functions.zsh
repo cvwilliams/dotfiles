@@ -1671,6 +1671,7 @@ _theme_current
 #   dotfiles           go to the dotfiles repo
 #   dotfiles doctor    check that everything is set up, and say how to fix what isn't
 #   dotfiles update    get the latest version: shows what's new, pulls, relinks, reloads
+#   dotfiles uninstall undo install.sh and delete the caches (uninstall.sh)
 #
 # Once a week, a new shell checks for updates in the background (git fetch),
 # and shells after that mention them in one line until you update. Set
@@ -1682,18 +1683,21 @@ dotfiles() {
     "") cd -- $_DOTFILES_DIR ;;
     doctor) shift; _dotfiles_doctor "$@" ;;
     update) shift; _dotfiles_update "$@" ;;
+    uninstall) shift; "$_DOTFILES_DIR/uninstall.sh" "$@" ;;
     -h|--help|help)
-      print -r -- "usage: dotfiles [doctor|update]
+      print -r -- "usage: dotfiles [doctor|update|uninstall]
   dotfiles           go to the dotfiles repo (${_DOTFILES_DIR/#$HOME/~})
   dotfiles doctor    check that everything is set up, and say how to fix what isn't
   dotfiles update    show what's new, pull it, relink and reload the shell
+  dotfiles uninstall remove the links, put back what they replaced, delete
+                     the caches (shows what it will do and asks first)
 
 New shells check for updates once a week and mention them. To turn that
 off, put DOTFILES_NO_UPDATE_CHECK=1 in ~/.zshrc.local." ;;
-    *) print -ru2 -- "dotfiles: no command '$1' (try dotfiles doctor or dotfiles update)"; return 1 ;;
+    *) print -ru2 -- "dotfiles: no command '$1' (see dotfiles help)"; return 1 ;;
   esac
 }
-_dotfiles_complete() { (( CURRENT == 2 )) && compadd -- doctor update help; }
+_dotfiles_complete() { (( CURRENT == 2 )) && compadd -- doctor update uninstall help; }
 (( $+functions[compdef] )) && compdef _dotfiles_complete dotfiles
 
 # One status line: _dotfiles_line <ok|fix|note|skip> <text> [hint lines...]
