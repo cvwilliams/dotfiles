@@ -143,4 +143,20 @@ lines=("${(@f)out}")
   || { print -r -- "prompt (transient): earlier prompt not collapsed to '❯ command':"
        print -r -- "$out" | tail -8; (( failures++ )) }
 
+# --- Correcting a mistyped command ------------------------------------------------------
+# "gti" is offered as "git" in plain words, and y runs the fix. "prompt_git" is
+# one letter from the prompt's internal _prompt_git, which must never be offered.
+# (Ctrl-C and Ctrl-D at the end, so a shell still asking can't keep the test waiting)
+command rm -f ~/correct.txt
+( sleep 2; print -n 'gti --version\r'; sleep 1; print -n 'y'; sleep 1; print -n 'prompt_git\r'; sleep 1
+  print -n 'exit\r'; sleep 1; print -n '\x03'; sleep 0.5; print -n '\x04'; sleep 0.5; print -n '\x04' ) 2>/dev/null \
+  | ( cd ~ && TERM=xterm-256color ZDOTDIR=$HOME script -q ~/correct.txt zsh -i >/dev/null 2>&1 )
+out=$(sed -E $'s/\x1b\\[[0-9;?]*[A-Za-z]//g' ~/correct.txt 2>/dev/null | tr '\r' '\n')
+lines=("${(@f)out}")
+correct_fail() { print -r -- "prompt (correction): $1"; print -r -- "$out" | grep -v '^ *$' | tail -10; (( failures++ )) }
+(( ${lines[(I)❯ gti → git\?  y yes · n run as typed · e edit · a cancel*]} )) || correct_fail "no plain-words offer to fix gti"
+(( ${lines[(I)git version *]} )) || correct_fail "y didn't run the fix"
+[[ $out == *"→ _prompt_git"* ]] && correct_fail "offered an internal _ function"
+(( ${lines[(I)*command not found: prompt_git]} )) || correct_fail "prompt_git wasn't run as typed"
+
 (( failures == 0 ))

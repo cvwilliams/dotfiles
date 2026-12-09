@@ -31,6 +31,14 @@ shows the version that matches your theme.*
 **zsh** (`zshrc`)
 - Large deduplicated history shared across sessions
 - Built-in completion with case-insensitive and fuzzy matching
+- Mistyped commands get an offer to fix them, in plain words, with what you
+  typed in red and the fix in green; one keypress answers:
+
+  ```
+  ❯ gti → git?  y yes · n run as typed · e edit · a cancel
+  ```
+
+  It never offers the shell's internal helper functions (names starting with `_`)
 - A one-line prompt that shows only what applies right now:
 
   ```
@@ -559,7 +567,7 @@ is untouched), then check that zsh starts with no output and a clean exit
 status, the as-you-type highlighter colors 20 sample command lines correctly,
 every part of the prompt shows the right thing (git states, stashes, rebase
 progress, repo-relative folders, signal names, shell level, notifications, and
-the transient prompt in a real interactive shell), `git cleanup` removes normally merged
+the transient prompt in a real interactive shell), a mistyped command is offered its fix in plain words and never an internal `_` function, `git cleanup` removes normally merged
 and squash-merged branches but keeps unmerged ones, `pick` and `emily` choose
 and fill in commands correctly when keys are typed into a real terminal, every
 toolbox tool does its job on generated sample files (movies with and without
