@@ -24,9 +24,14 @@ setopt AUTO_PUSHD             # Push directory stack on cd
 setopt PUSHD_IGNORE_DUPS      # Avoid duplicates in stack
 setopt INTERACTIVE_COMMENTS   # Allow comments in interactive shell
 
-# Clean, text-only auto-correct prompt
+# Offer to fix a mistyped command:  ❯ gti → git?  y yes · n run as typed · e edit · a cancel
+# One keypress, no Enter. %R is what you typed (red), %r the fix (green); the
+# keys are zsh's own: y run the fix, n run it as typed, e put the fixed line
+# back to change it, a cancel. Names starting with _ are internal helpers
+# (completion functions, the prompt's own), never what you meant.
 setopt CORRECT
-SPROMPT="%F{yellow}zsh: correct '%R' to '%r' [nyae]? %f"
+CORRECT_IGNORE='_*'
+SPROMPT='%F{yellow}❯%f %F{red}%R%f → %F{green}%r%f?  %By%b yes · %Bn%b run as typed · %Be%b edit · %Ba%b cancel '
 
 # ==============================================================================
 # 2. BUILT-IN AUTOCOMPLETION
