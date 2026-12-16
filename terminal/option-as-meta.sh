@@ -6,44 +6,80 @@
 #
 # Terminal reads its profiles when it starts and, while it runs, writes its own
 # copy back over any outside change. So when Terminal is closed this changes
-# the profiles at once; when it's open, a small background job waits for it to
-# quit, makes the change, and exits (it gives up after a day). Prints one
-# status line, in install.sh's style.
+# the profiles at once. When it's open, the profiles go on a waiting list, and
+# one background job (this script with --wait) changes everything on the list
+# once Terminal has quit, then exits; it gives up after a day. Later calls add
+# to the list rather than starting another job. Prints one status line, in
+# install.sh's style; exits non-zero if Terminal's settings can't be read.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JS="$DIR/option-as-meta.js"
 STATE="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles"
-WAITING="$STATE/option-as-meta.pid"
+PENDING="$STATE/option-as-meta.pending"   # profile names waiting for Terminal to quit, one per line
+WORKER="$STATE/option-as-meta.pid"
 
+# Is the waiting job running? The PID in the file is checked to really be it,
+# since a PID can be reused by another program once the job has ended.
+worker_running() {
+  local pid
+  pid=$(cat "$WORKER" 2>/dev/null) || return 1
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+  ps -p "$pid" -o command= 2>/dev/null | grep -q 'option-as-meta.sh --wait'
+}
+
+# --- The waiting job ---------------------------------------------------------
+if [[ "${1:-}" == "--wait" ]]; then
+  trap 'rm -f "$WORKER"' EXIT
+  for (( i = 0; i < 43200; i++ )); do   # every 2 seconds, for a day
+    if ! pgrep -xq Terminal; then
+      names=()
+      if [[ -f "$PENDING" ]]; then
+        while IFS= read -r line; do [[ -n "$line" ]] && names+=("$line"); done < "$PENDING"
+      fi
+      if (( ${#names[@]} )); then
+        osascript -l JavaScript "$JS" "${names[@]}" >/dev/null 2>&1 && rm -f "$PENDING"
+      fi
+      exit 0
+    fi
+    sleep 2
+  done
+  exit 0
+fi
+
+# --- Called with profile names -----------------------------------------------
 (( $# )) || { echo "usage: option-as-meta.sh <profile name>..." >&2; exit 1; }
 
-need=$(osascript -l JavaScript "$JS" --check "$@" 2>/dev/null | grep -c '^need ' || true)
-if (( need == 0 )); then
+if ! check=$(osascript -l JavaScript "$JS" --check "$@" 2>/dev/null); then
+  echo "option-as-meta: couldn't read Terminal's settings" >&2
+  exit 1
+fi
+needed=()
+while IFS= read -r line; do
+  [[ "$line" == "need "* ]] && needed+=("${line#need }")
+done <<< "$check"
+
+if (( ${#needed[@]} == 0 )); then
   echo "ok      Option as Meta key in Terminal profiles"
   exit 0
 fi
-plural=""; (( need > 1 )) && plural="s"
+plural=""; (( ${#needed[@]} > 1 )) && plural="s"
 
 if ! pgrep -xq Terminal; then
-  osascript -l JavaScript "$JS" "$@" >/dev/null
-  echo "set     Option as Meta key in $need Terminal profile$plural"
+  osascript -l JavaScript "$JS" "${needed[@]}" >/dev/null
+  echo "set     Option as Meta key in ${#needed[@]} Terminal profile$plural"
   exit 0
 fi
 
-# Terminal is open: wait for it to quit (one waiting job at a time)
+# Terminal is open: add the profiles to the waiting list (each name once), and
+# start the waiting job unless it's already running
 mkdir -p "$STATE"
-if [[ -f "$WAITING" ]] && kill -0 "$(cat "$WAITING")" 2>/dev/null; then
-  kill "$(cat "$WAITING")" 2>/dev/null || true   # replace it: this call may name more profiles
+{ cat "$PENDING" 2>/dev/null || true; printf '%s\n' "${needed[@]}"; } |
+  awk 'NF && !seen[$0]++' > "$PENDING.$$"
+mv -f "$PENDING.$$" "$PENDING"
+if ! worker_running; then
+  nohup "$DIR/option-as-meta.sh" --wait >/dev/null 2>&1 &
+  echo "$!" > "$WORKER"
+  disown
 fi
-# shellcheck disable=SC2016  # the $ in the script are for the inner bash
-nohup bash -c '
-  js=$1; shift
-  for (( i = 0; i < 43200; i++ )); do   # every 2 seconds, for a day
-    if ! pgrep -xq Terminal; then osascript -l JavaScript "$js" "$@" >/dev/null 2>&1; break; fi
-    sleep 2
-  done
-' option-as-meta "$JS" "$@" >/dev/null 2>&1 &
-echo "$!" > "$WAITING"
-disown
-echo "later   Option as Meta key in $need Terminal profile$plural: quit Terminal (⌘Q) and reopen it to finish"
+echo "later   Option as Meta key in ${#needed[@]} Terminal profile$plural: quit Terminal (⌘Q) and reopen it to finish"
