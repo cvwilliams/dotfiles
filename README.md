@@ -228,7 +228,9 @@ gets a highlight bar, and matches that start earlier rank first. Options:
 `--header`, `--header-lines N`, `--columns N` (show tab-separated fields as
 aligned, colored columns; `--colors cyan,blue,default`), `--detail` (show the
 next field for the current line, under the list or in a box above it with
-`--preview top`).
+`--preview top`), `--style shell` (color lines as commands, like the command
+line) and `--style path` (color lines as paths, like `ll`). Styled lines are
+colored as they're drawn, so a long list stays fast.
 
 **Jump to folders with `z`** (`functions.zsh`)
 
@@ -263,8 +265,8 @@ In the shell, on top of zsh's usual emacs-style keys:
 
 | Key | What it does |
 | --- | --- |
-| **Ctrl-R** | Search history with `pick`, most recent first; the chosen command replaces the line, ready to edit or run |
-| **Ctrl-T** | Pick files and folders below here (git's file list in a repository; Tab marks several); their paths go in at the cursor |
+| **Ctrl-R** | Search history with `pick`, most recent first, colored like the command line; the chosen command replaces the line, ready to edit or run |
+| **Ctrl-T** | Pick files and folders below here (git's file list in a repository; Tab marks several), colored like `ll`; their paths go in at the cursor |
 | **Alt-C** | Pick one of your `z` folders and go there |
 | **Alt-G** | Pick changed files from `git status`; their paths go in at the cursor (`git add ⌥G`) |
 | **Ctrl-X Ctrl-E**, **Alt-E** | Edit the line in Vim; save and quit to put it back |

@@ -33,6 +33,29 @@ expect "shift-tab"     '"^[[Z" reverse-menu-complete'  "$(bindkey '^[[Z')"
 expect "alt-backspace" '"^[^?" _backward_kill_segment' "$(bindkey '^[^?')"
 expect "alt-h"         'function'                      "$(whence -w run-help | command cut -d' ' -f2)"
 
+# --- pick --style: the colors the pickers use -------------------------------------------
+E=$'\e'
+_pick_qi=1 _pick_done=0; _pick_style shell 'git commit -m "x" # n' 'git commit -m "x" # n' "" "" 0 0
+[[ $REPLY == *"${E}[32;22;24mgit"* ]]     || fail "style shell: command green" "${(q+)REPLY}"
+[[ $REPLY == *"${E}[36;22;24m-m"* ]]      || fail "style shell: option cyan" "${(q+)REPLY}"
+[[ $REPLY == *"${E}[33;22;24m\"x\""* ]] || fail "style shell: string yellow" "${(q+)REPLY}"
+[[ $REPLY == *"${E}[90;22;24m# n"* ]]     || fail "style shell: comment grey" "${(q+)REPLY}"
+_pick_qi=1 _pick_done=0; _pick_style shell 'no-such-command-here' 'no-such-command-here' "" "" 0 0
+[[ $REPLY == *"${E}[31;22;24mno-such"* ]] || fail "style shell: unknown command red" "${(q+)REPLY}"
+_pick_qi=1 _pick_done=0; _pick_style shell 'git status' 'git status' "st" "(#i)" 1 0
+[[ $REPLY == *"${E}[33;22;4mst"* ]]       || fail "style: typed text underlined" "${(q+)REPLY}"
+
+P=~/keys-paths; mkdir -p $P/sub; : > $P/sub/plain.txt; print '#!/bin/sh' > $P/run.sh; chmod +x $P/run.sh
+( cd $P
+  _pick_qi=1 _pick_done=0; _pick_style path sub/plain.txt sub/plain.txt "" "" 0 0
+  [[ $REPLY == "${E}[90;22;24msub/${E}[39;22;24mplain.txt"* ]] || fail "style path: folders grey, file plain" "${(q+)REPLY}"
+  _pick_qi=1 _pick_done=0; _pick_style path sub sub "" "" 0 0
+  [[ $REPLY == "${E}[34;1;24msub"* ]] || fail "style path: folder blue and bold" "${(q+)REPLY}"
+  _pick_qi=1 _pick_done=0; _pick_style path run.sh run.sh "" "" 0 0
+  [[ $REPLY == "${E}[32;22;24mrun.sh"* ]] || fail "style path: program green" "${(q+)REPLY}"
+  (( failures == 0 )) )
+(( $? == 0 )) || (( failures++ ))
+
 # --- in the line editor ---------------------------------------------------------------
 # Ctrl-R: the picked command replaces the line
 command rm -f $OUT

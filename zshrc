@@ -429,15 +429,24 @@ typeset -g _highlight_last=""
 _highlight_line() {
   [[ $BUFFER == "$_highlight_last" ]] && return 0
   _highlight_last=$BUFFER
-  region_highlight=()
-  local -i i=1 n=${#BUFFER} start expect_cmd=1 after_wrapper=0
+  _highlight_text "$BUFFER"
+  region_highlight=("${_hl[@]}")
+}
+
+# The coloring itself, for any text (pick uses it to color history): fills
+# _hl with "start end style" ranges, as region_highlight takes them
+typeset -ga _hl
+_highlight_text() {
+  _hl=()
+  local text=$1
+  local -i i=1 n=${#text} start expect_cmd=1 after_wrapper=0
   (( n > HIGHLIGHT_MAX_CHARS )) && n=HIGHLIGHT_MAX_CHARS
   local ch word q target
   # Words that can start a command besides programs, aliases, functions, builtins
   local -a reserved=(if then else elif fi for while until do done case esac
                      function select in time coproc repeat '[[' '{' '}' '!')
   while (( i <= n )); do
-    ch=$BUFFER[i]
+    ch=$text[i]
 
     # A newline ends a command, just like ;
     if [[ $ch == $'\n' ]]; then
@@ -448,7 +457,7 @@ _highlight_line() {
 
     # Comment: # at the start of a word runs to the end of the line
     if [[ $ch == '#' ]]; then
-      region_highlight+=("$((start-1)) $n fg=8")
+      _hl+=("$((start-1)) $n fg=8")
       break
     fi
 
@@ -456,30 +465,30 @@ _highlight_line() {
     # Inside "double quotes" a backslash escapes the next character.
     if [[ $ch == [\'\"] ]]; then
       q=$ch; (( i++ ))
-      while (( i <= n )) && [[ $BUFFER[i] != $q ]]; do
-        [[ $q == '"' && $BUFFER[i] == '\' ]] && (( i++ ))
+      while (( i <= n )) && [[ $text[i] != $q ]]; do
+        [[ $q == '"' && $text[i] == '\' ]] && (( i++ ))
         (( i++ ))
       done
       (( i++ ))
       (( i > n + 1 )) && (( i = n + 1 ))
-      region_highlight+=("$((start-1)) $((i-1)) fg=yellow")
+      _hl+=("$((start-1)) $((i-1)) fg=yellow")
       expect_cmd=0
       continue
     fi
 
     # Operators: ; | & and runs of them (||, &&, ;;)
     if [[ $ch == [\;\|\&] ]]; then
-      while (( i <= n )) && [[ $BUFFER[i] == [\;\|\&] ]]; do (( i++ )); done
-      region_highlight+=("$((start-1)) $((i-1)) bold")
+      while (( i <= n )) && [[ $text[i] == [\;\|\&] ]]; do (( i++ )); done
+      _hl+=("$((start-1)) $((i-1)) bold")
       expect_cmd=1; after_wrapper=0
       continue
     fi
 
     # (( starts arithmetic; ( starts a subshell whose first word is a command
     if [[ $ch == '(' ]]; then
-      if (( expect_cmd )) && [[ $BUFFER[i+1] == '(' ]]; then
+      if (( expect_cmd )) && [[ $text[i+1] == '(' ]]; then
         (( i += 2 ))
-        region_highlight+=("$((start-1)) $((i-1)) fg=green")
+        _hl+=("$((start-1)) $((i-1)) fg=green")
         expect_cmd=0
       else
         (( i++ )); expect_cmd=1
@@ -492,26 +501,26 @@ _highlight_line() {
     # Bare word: runs until a space, quote, operator or parenthesis.
     # A backslash keeps the next character in the word (\" is not a quote).
     while (( i <= n )); do
-      ch=$BUFFER[i]
+      ch=$text[i]
       if [[ $ch == '\' ]]; then (( i += 2 )); continue; fi
       [[ $ch == [[:space:]\'\"\;\|\&\(\)] ]] && break
       (( i++ ))
     done
     (( i > n + 1 )) && (( i = n + 1 ))
-    word=$BUFFER[start,i-1]
+    word=$text[start,i-1]
 
     if (( expect_cmd )) && [[ $word != [A-Za-z_]*=* ]]; then
       # An option to a wrapper (sudo -u root ls): the next word may be the
       # option's argument rather than a command, so stop checking here
       if (( after_wrapper )) && [[ $word == -* ]]; then
-        region_highlight+=("$((start-1)) $((i-1)) fg=cyan")
+        _hl+=("$((start-1)) $((i-1)) fg=cyan")
         expect_cmd=0; after_wrapper=0
         continue
       fi
       case $word in
         # Wrappers run another command next, so the next word is still a command
         sudo|nohup|builtin|command|exec|noglob|nocorrect)
-          region_highlight+=("$((start-1)) $((i-1)) fg=green")
+          _hl+=("$((start-1)) $((i-1)) fg=green")
           expect_cmd=1; after_wrapper=1
           ;;
         *)
@@ -522,9 +531,9 @@ _highlight_line() {
              || [[ $word == */* && -x $target && ! -d $target ]] \
              || [[ -o autocd && -d $target ]]; then
             # A program, path to a program, keyword, or a folder (AUTO_CD cds)
-            region_highlight+=("$((start-1)) $((i-1)) fg=green")
+            _hl+=("$((start-1)) $((i-1)) fg=green")
           else
-            region_highlight+=("$((start-1)) $((i-1)) fg=red")
+            _hl+=("$((start-1)) $((i-1)) fg=red")
           fi
           # Keywords like if/then/do/{ are followed by a command; for/case/fi are not
           expect_cmd=0
@@ -534,9 +543,9 @@ _highlight_line() {
           ;;
       esac
     elif [[ $word == -* ]]; then
-      region_highlight+=("$((start-1)) $((i-1)) fg=cyan")
+      _hl+=("$((start-1)) $((i-1)) fg=cyan")
     elif [[ $word == *\$* ]]; then
-      region_highlight+=("$((start-1)) $((i-1)) fg=magenta")
+      _hl+=("$((start-1)) $((i-1)) fg=magenta")
     fi
   done
 }
