@@ -66,6 +66,23 @@ else
   echo "skip    Terminal profiles (run terminal/install-profiles.sh from Terminal.app)"
 fi
 
+# Option as Meta in every installed theme profile, so the shell's Alt keys work
+# (Alt-C, Alt-G, Alt-., Alt-B/F ...). Profiles imported now already have it;
+# this catches ones imported before it was added. It only edits Terminal's
+# settings, so it runs from any app. Terminal's settings belong to your real
+# home, so it's skipped when HOME points somewhere else (as the tests do).
+if [[ "$HOME" != "$(dscl . -read "/Users/$USER" NFSHomeDirectory 2>/dev/null | awk '{ print $2 }')" ]]; then
+  echo "skip    Option as Meta key (HOME isn't your home folder)"
+else
+  meta_profiles=()
+  for f in "$DOTFILES"/themes/*.theme; do
+    name=$(awk '$1 == "name" { sub(/^name[ \t]+/, ""); print; exit }' "$f")
+    [[ -n "$name" ]] && meta_profiles+=("$name Dark" "$name Light")
+  done
+  "$DOTFILES/terminal/option-as-meta.sh" "${meta_profiles[@]}" ||
+    echo "skip    Option as Meta key (couldn't read Terminal's settings)"
+fi
+
 echo
 echo "Done. Open a new terminal tab (or run: exec zsh) to load the new shell config."
 echo "macOS preferences are separate: review macos.sh, then run it yourself."

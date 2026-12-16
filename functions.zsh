@@ -959,12 +959,15 @@ _z_complete() {
 #   --columns N        lines are tab-separated; the first N fields are shown as
 #                      aligned columns (cyan, blue, then normal; see --colors)
 #   --colors LIST      column colors, e.g. cyan,blue,default
+#   --style shell      color the text (the last column with --columns) as shell
+#                      commands, like the command line; typed letters underlined
+#   --style path       color it as paths: folders grey, the name like ll does
 #   --detail           show the next tab-separated field for the current line:
 #                      under the list, or in a box above it with --preview top
 #                      (\x1f in it starts a new line). The whole line is printed.
 pick() {
   setopt local_options extended_glob no_nomatch
-  local query="" header="" prompt="> " position=bottom colorspec="cyan,blue,default"
+  local query="" header="" prompt="> " position=bottom colorspec="cyan,blue,default" style=""
   local -i hlines=0 multi=0 custom=0 detail=0 ncols=0
   while (( $# )); do
     case $1 in
@@ -980,8 +983,10 @@ pick() {
       --columns)      ncols=$2; shift ;;
       --colors)       colorspec=$2; shift ;;
       --preview)      position=$2; shift ;;
+      --style)        style=$2; shift ;;
+      --style=*)      style=${1#*=} ;;
       --)             shift; break ;;
-      -h|--help)      print -r -- "usage: some-command | pick [--query T] [--header T] [--header-lines N] [--multi] [--custom] [--columns N] [--colors LIST] [--detail] [--preview top|bottom]"; return 0 ;;
+      -h|--help)      print -r -- "usage: some-command | pick [--query T] [--header T] [--header-lines N] [--multi] [--custom] [--columns N] [--colors LIST] [--detail] [--preview top|bottom] [--style shell|path]"; return 0 ;;
       *)              break ;;
     esac
     shift
@@ -1101,13 +1106,21 @@ pick() {
         if (( ncols )); then
           for (( k = 1; k <= ncols; k++ )); do
             _pick_fit "${cell[$idx:$k]}" ${colw[k]} $(( k < ncols ))
-            _pick_hl "$REPLY" "$query" "$flags" $sub "${colcolor[k]:-$'\e[39m'}"
+            if [[ -n $style ]] && (( k == ncols )); then
+              _pick_style "$style" "$REPLY" "${cell[$idx:$k]}" "$query" "$flags" $sub $(( n == cur ))
+            else
+              _pick_hl "$REPLY" "$query" "$flags" $sub "${colcolor[k]:-$'\e[39m'}"
+            fi
             row+="${colcolor[k]:-$'\e[39m'}${REPLY}"$'\e[39m'
             (( k < ncols )) && row+="  "
           done
         else
           _pick_fit "${shown[idx]}" $(( width - 3 )) 0
-          _pick_hl "$REPLY" "$query" "$flags" $sub $'\e[39m'
+          if [[ -n $style ]]; then
+            _pick_style "$style" "$REPLY" "${shown[idx]}" "$query" "$flags" $sub $(( n == cur ))
+          else
+            _pick_hl "$REPLY" "$query" "$flags" $sub $'\e[39m'
+          fi
           row=$REPLY
         fi
         gut=" "
@@ -1215,6 +1228,83 @@ _pick_hl() {   # _pick_hl <text> <query> <case flags> <substring 0/1> <color to 
     fi
   done
   REPLY=$out
+}
+
+# Color one row's text by --style, then mark the typed letters (underlined,
+# yellow) the same way _pick_hl finds them. Only rows on screen are colored,
+# so long lists stay fast. Colors change with fg/intensity/underline codes
+# only, never a full reset, so the current row's highlight bar stays.
+_pick_style() {   # _pick_style <style> <shown text> <full text> <query> <case flags> <substring 0/1> <bold 0/1>
+  local text=$2 q=$4 lt lq out="" code last=""
+  local -i i n=${#2} at base=$(( $7 ? 1 : 22 ))
+  local -a fg bold
+  local -A hit
+  case $1 in
+    shell) _pick_style_shell "$text" ;;
+    path)  _pick_style_path "$text" "$3" ;;
+  esac
+  if [[ -n $q ]]; then
+    lt=$text lq=$q
+    [[ -n $5 ]] && { lt=${(L)text}; lq=${(L)q}; }
+    if (( $6 )); then
+      if (( ! _pick_done )); then
+        at=${lt[(i)${(b)lq}]}
+        if (( at <= n )) && [[ ${lt[at,at+${#q}-1]} == $lq ]]; then
+          for (( i = at; i < at + ${#q}; i++ )); do hit[$i]=1; done
+          _pick_done=1
+        fi
+      fi
+    else
+      for (( i = 1; i <= n; i++ )); do
+        if (( _pick_qi <= ${#q} )) && [[ ${lt[i]} == ${lq[_pick_qi]} ]]; then
+          hit[$i]=1; (( _pick_qi++ ))
+        fi
+      done
+    fi
+  fi
+  for (( i = 1; i <= n; i++ )); do
+    if (( ${+hit[$i]} )); then code="33;$base;4"
+    else code="${fg[i]:-39};$(( ${bold[i]:-0} ? 1 : base ));24"; fi
+    [[ $code != $last ]] && { out+=$'\e['"${code}m"; last=$code; }
+    out+=${text[i]}
+  done
+  REPLY=$out$'\e[39;24m'
+}
+
+# Shell colors from the command-line highlighter (zshrc), when it's loaded
+_pick_style_shell() {   # sets fg and bold for each character of <text>
+  (( ${+functions[_highlight_text]} )) || return 0
+  local span c
+  local -i s e i
+  _highlight_text "$1"
+  for span in $_hl; do
+    s=${${(s: :)span}[1]} e=${${(s: :)span}[2]} c=${${(s: :)span}[3]}
+    for (( i = s + 1; i <= e; i++ )); do
+      case $c in
+        fg=green)   fg[i]=32 ;;
+        fg=red)     fg[i]=31 ;;
+        fg=yellow)  fg[i]=33 ;;
+        fg=cyan)    fg[i]=36 ;;
+        fg=magenta) fg[i]=35 ;;
+        fg=8)       fg[i]=90 ;;
+        bold)       bold[i]=1 ;;
+      esac
+    done
+  done
+}
+
+# Path colors like ll: the folders leading to it grey, then the name blue and
+# bold for a folder, magenta for a link, green for a program
+_pick_style_path() {   # sets fg and bold for each character of <text>; <path> is checked on disk
+  local t=$1 p=${2/#\~/$HOME} c=39
+  local -i i slash b=0
+  if [[ -L $p ]]; then c=35
+  elif [[ -d $p ]]; then c=34 b=1
+  elif [[ -x $p ]]; then c=32; fi
+  slash=${${t%/}[(I)/]}
+  for (( i = 1; i <= ${#t}; i++ )); do
+    if (( i <= slash )); then fg[i]=90; else fg[i]=$c bold[i]=$b; fi
+  done
 }
 
 # ==============================================================================
@@ -1455,6 +1545,130 @@ _emily_widget() {
 }
 zle -N _emily_widget
 bindkey '^G' _emily_widget
+
+# ==============================================================================
+# KEYS: line-editor widgets built on pick and z
+# ==============================================================================
+#   Ctrl-R      search history with pick; the chosen command replaces the line
+#   Ctrl-T      pick files and folders below here; their paths go in at the cursor
+#   Alt-C       pick one of your z folders and cd there
+#   Alt-G       pick files git reports as changed; their paths go in at the cursor
+#   Esc Esc     put sudo in front of the line, or take it off (empty line: the last command)
+#   Ctrl-Z      on an empty line: fg, back to the job you suspended (e.g. Vim)
+#
+# Alt keys need Terminal's "Use Option as Meta key", which the dotfiles
+# profiles turn on. Esc then the key (one after the other) works either way.
+
+# Most recent first, each command once; multi-line commands show on one line
+_keys_history() {
+  local -a items
+  local -A seen
+  local n cmd
+  for n in ${(Onk)history}; do
+    cmd=${history[$n]}
+    (( ${+seen[$cmd]} )) && continue
+    seen[$cmd]=1
+    items+=("${${cmd//$'\n'/ ↵ }//$'\t'/ }"$'\t'$n)
+    (( ${#items} >= 10000 )) && break
+  done
+  zle -I
+  n=$(pick --columns 1 --style shell --prompt "history> " --query "$BUFFER" -- "${items[@]}") || { zle reset-prompt; return 0; }
+  BUFFER=${history[${n##*$'\t'}]}
+  CURSOR=${#BUFFER}
+  zle reset-prompt
+}
+
+# Insert words at the cursor, quoted, with a space on each side when needed
+_keys_insert() {
+  (( $# )) || return 0
+  local text=${(j: :)${(@q-)@}}
+  [[ -n $LBUFFER && $LBUFFER != *' ' ]] && text=" $text"
+  [[ -n $RBUFFER && $RBUFFER != ' '* ]] && text="$text "
+  LBUFFER+=$text
+}
+
+# Files and folders below here: git's list in a repository (fast, and it skips
+# what's ignored), otherwise four levels deep without hidden ones
+_keys_files() {
+  local -a found picked
+  if command git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    found=("${(@f)$(command git ls-files --cached --others --exclude-standard 2>/dev/null)}")
+  else
+    found=("${(@f)$(command find . -mindepth 1 -maxdepth 4 -not -path '*/.*' 2>/dev/null | command head -n 20000)}")
+    found=("${(@)found#./}")
+  fi
+  zle -I
+  picked=("${(@f)$(pick --multi --style path --prompt "files> " -- "${(@)found:#}")}") || { zle reset-prompt; return 0; }
+  _keys_insert "${(@)picked:#}"
+  zle reset-prompt
+}
+
+# A z folder: cd there as a command, so the prompt and history catch up. Text
+# already typed is kept and comes back at the next prompt.
+_keys_z() {
+  local dir
+  _z_matches
+  if (( ! ${#reply} )); then zle -M "z: no folders yet. They're added as you cd around"; return 0; fi
+  zle -I
+  dir=$(pick --style path --prompt "z> " -- "${(@)reply/#$HOME/~}") || { zle reset-prompt; return 0; }
+  dir=${dir/#\~/$HOME}
+  zle push-line
+  BUFFER="cd -- ${(q-)dir}"
+  zle accept-line
+}
+
+# Changed files from git status (renames give their new path)
+_keys_git() {
+  local -a entries items picked
+  local -i i
+  command git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { zle -M "not in a git repository"; return 0; }
+  entries=("${(@0)$(command git status --porcelain=v1 -z 2>/dev/null)}")
+  for (( i = 1; i <= ${#entries}; i++ )); do
+    [[ -n ${entries[i]} ]] || continue
+    items+=("${entries[i][1,2]}"$'\t'"${entries[i][4,-1]}")
+    [[ ${entries[i][1]} == [RC] ]] && (( i++ ))   # the old path follows; skip it
+  done
+  if (( ! ${#items} )); then zle -M "git: nothing changed"; return 0; fi
+  zle -I
+  picked=("${(@f)$(pick --multi --columns 2 --colors yellow,default --style path --prompt "git> " -- "${items[@]}")}") || { zle reset-prompt; return 0; }
+  _keys_insert "${(@)${(@)picked:#}#*$'\t'}"
+  zle reset-prompt
+}
+
+_keys_sudo() {
+  [[ -z $BUFFER ]] && BUFFER=${history[$((HISTCMD - 1))]}
+  if [[ $BUFFER == 'sudo '* ]]; then
+    BUFFER=${BUFFER#sudo }
+    CURSOR=$(( CURSOR > 5 ? CURSOR - 5 : 0 ))
+  else
+    BUFFER="sudo $BUFFER"
+    (( CURSOR += 5 ))
+  fi
+}
+
+_keys_fg() {
+  if [[ -z $BUFFER ]]; then
+    BUFFER=fg
+    zle accept-line
+  else
+    zle push-input   # park what's typed; it comes back at the next prompt
+  fi
+}
+
+if [[ -o interactive ]]; then
+  zle -N _keys_history
+  zle -N _keys_files
+  zle -N _keys_z
+  zle -N _keys_git
+  zle -N _keys_sudo
+  zle -N _keys_fg
+  bindkey '^R'   _keys_history
+  bindkey '^T'   _keys_files
+  bindkey '^[c'  _keys_z
+  bindkey '^[g'  _keys_git
+  bindkey '^[^[' _keys_sudo
+  bindkey '^Z'   _keys_fg
+fi
 
 # ==============================================================================
 # THEME: one color theme for Terminal, Vim and the shell

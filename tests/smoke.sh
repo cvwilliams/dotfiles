@@ -139,6 +139,18 @@ out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/
 $out"
 pass "pick and emily"
 
+# Line-editor keys (Ctrl-R, Ctrl-T, Alt-C, Alt-G ...), typed into a real
+# interactive zsh (tests/keys.zsh)
+out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/keys.zsh'" </dev/null 2>&1)" \
+  || fail "keys:
+$out"
+pass "line-editor keys"
+
+# Option as Meta: the waiting list and job, with a pretend Terminal (tests/option-as-meta.sh)
+out="$(bash "$REPO/tests/option-as-meta.sh" 2>&1)" || fail "option-as-meta.sh:
+$out"
+pass "Option as Meta setup"
+
 # The toolbox: all 46 tools, on generated sample files (tests/toolbox.zsh)
 out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/toolbox.zsh'" </dev/null 2>&1)" \
   || fail "toolbox:

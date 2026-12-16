@@ -78,3 +78,6 @@ APPLESCRIPT
     exit 1
   fi
 done
+
+# Profiles imported before Option as Meta was added don't have it yet
+"$DIR/option-as-meta.sh" "$name Dark" "$name Light" || true

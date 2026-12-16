@@ -122,6 +122,39 @@ nnoremap <leader>q :q<CR>
 " Clear search highlights with Space + Esc
 nnoremap <leader><Esc> :noh<CR>
 
+" Space f: open a file by name, searching below the current folder (Tab completes, ** matches)
+set path=.,,**
+nnoremap <leader>f :find<Space>
+
+" Space /: search the project (git grep in a repository, grep elsewhere); the
+" matches open in the quickfix list, and [q / ]q move through them
+let &grepprg = 'if git rev-parse --git-dir >/dev/null 2>&1; then git grep -n --no-color $*; '
+      \ . 'else grep -rnI --exclude-dir=.git --exclude-dir=node_modules $* .; fi'
+nnoremap <leader>/ :silent grep!<Space>
+augroup quickfix_open
+  autocmd!
+  autocmd QuickFixCmdPost grep cwindow | redraw!
+augroup END
+
+" Space s: replace the word under the cursor throughout the file
+nnoremap <leader>s :%s/\<<C-R><C-W>\>//g<Left><Left>
+
+" Space y / Space p: copy to and paste from the macOS clipboard (the line in
+" Normal mode, the selection in Visual mode)
+if has('clipboard')
+  nnoremap <leader>y "*yy
+  xnoremap <leader>y "*y
+  nnoremap <leader>p "*p
+else
+  nnoremap <silent> <leader>y :call system('pbcopy', getline('.') . "\n")<CR>
+  xnoremap <silent> <leader>y y:call system('pbcopy', @")<CR>
+  nnoremap <silent> <leader>p :put =system('pbpaste')<CR>
+endif
+
+" Space e: browse the current file's folder; Space o: open the file in its macOS app
+nnoremap <leader>e :Explore<CR>
+nnoremap <silent> <leader>o :call system('open ' . shellescape(expand('%:p')))<CR>
+
 " Window navigation shortcuts (Ctrl + h/j/k/l)
 nnoremap <C-h> <C-w>h
 nnoremap <C-j> <C-w>j
