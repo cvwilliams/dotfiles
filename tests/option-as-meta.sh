@@ -14,6 +14,7 @@ mkdir -p "$T/bin" "$FAKE/on"
 failures=0
 fail() { echo "option-as-meta ($1): $2"; failures=$((failures + 1)); }
 unrelated=""
+# shellcheck disable=SC2329  # run by the EXIT trap below
 cleanup() {
   [[ -n "$unrelated" ]] && kill "$unrelated" 2>/dev/null
   [[ -f "$STATE/option-as-meta.pid" ]] && kill "$(cat "$STATE/option-as-meta.pid")" 2>/dev/null
