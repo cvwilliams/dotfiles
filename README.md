@@ -257,6 +257,40 @@ stop visiting slowly fade.
 `~/.local/state/zsh/z` (about 0.1 ms per `cd`); the file is tidied up when you
 run `z`. It stays on your Mac, outside this repo, readable only by you.
 
+**Keyboard shortcuts** (`zshrc`, `functions.zsh`, `vimrc`)
+
+In the shell, on top of zsh's usual emacs-style keys:
+
+| Key | What it does |
+| --- | --- |
+| **Ctrl-R** | Search history with `pick`, most recent first; the chosen command replaces the line, ready to edit or run |
+| **Ctrl-T** | Pick files and folders below here (git's file list in a repository; Tab marks several); their paths go in at the cursor |
+| **Alt-C** | Pick one of your `z` folders and go there |
+| **Alt-G** | Pick changed files from `git status`; their paths go in at the cursor (`git add ⌥G`) |
+| **Ctrl-X Ctrl-E**, **Alt-E** | Edit the line in Vim; save and quit to put it back |
+| **Esc Esc** | Put `sudo` in front of the line, or take it off (on an empty line, the last command) |
+| **Ctrl-Z** | On an empty line, `fg`: back to the job you suspended, like Vim. Otherwise it parks what you've typed until the next prompt |
+| **Alt-Backspace** | Delete back one path segment (Ctrl-W still deletes the whole word) |
+| **Alt-← / Alt-→** | Move by word |
+| **Alt-H** | Help for the command you're typing (also builtins and git subcommands) |
+| **Shift-Tab** | Go back through the completion menu |
+| **Ctrl-G** | emily (above) |
+
+Alt keys need Terminal's **Use Option as Meta key**: the dotfiles profiles
+have it on, and `install.sh` turns it on in theme profiles you imported
+earlier. Terminal only takes the change while it's closed, so when you install
+from Terminal, quit it (⌘Q) and reopen it to finish; a background job makes
+the change once it has quit. The trade-off is that Option no longer
+types characters such as `–`, `…` or `é` in Terminal. Pressing Esc and then
+the key, one after the other, works without it.
+
+In Vim, with Space as the leader: **Space f** opens a file by name from the
+folders below (`:find`, Tab completes), **Space /** searches the project
+(`git grep` in a repository) into the quickfix list, **Space s** replaces the
+word under the cursor, **Space y** / **Space p** copy to and paste from the
+macOS clipboard, **Space e** browses the folder and **Space o** opens the file
+in its macOS app. **Space w** / **Space q** save and quit.
+
 **eza-style listings: `ll`, `la`** (`functions.zsh`)
 
 `ll` (and `la`, which includes dotfiles) is a long listing in the style of

@@ -386,6 +386,32 @@ bindkey "^[[B" down-line-or-beginning-search
 bindkey "^[OA" up-line-or-beginning-search
 bindkey "^[OB" down-line-or-beginning-search
 
+# Ctrl-X Ctrl-E (or Alt-E): open the line in Vim; save and quit to put it back
+autoload -Uz edit-command-line
+zle -N edit-command-line
+bindkey '^X^E' edit-command-line
+bindkey '^[e' edit-command-line
+
+# Shift-Tab goes back through the completion menu
+bindkey '^[[Z' reverse-menu-complete
+
+# Alt-Backspace deletes back to the previous / (one path segment at a time);
+# Ctrl-W still deletes the whole word
+_backward_kill_segment() { local WORDCHARS=${WORDCHARS//\//}; zle backward-kill-word; }
+zle -N _backward_kill_segment
+bindkey '^[^?' _backward_kill_segment
+
+# Alt-← / Alt-→ move by word (Terminal sends either form, depending on settings)
+bindkey '^[^[[D' backward-word
+bindkey '^[^[[C' forward-word
+bindkey '^[[1;3D' backward-word
+bindkey '^[[1;3C' forward-word
+
+# Alt-H: help for the command being typed (zsh's run-help, which knows
+# builtins and git subcommands, instead of plain man)
+(( ${+aliases[run-help]} )) && unalias run-help
+autoload -Uz run-help run-help-git
+
 # ------------------------------------------------------------------------------
 # Command-line syntax coloring, as you type (built in, no plugin needed)
 # zsh calls zle-line-pre-redraw before each redraw; we fill region_highlight with

@@ -90,6 +90,8 @@ function run(argv) {
     set('FontHeightSpacing', $(1));
     set('columnCount', $(COLUMNS));
     set('rowCount', $(ROWS));
+    // Option+key sends Esc+key, so the shell's Alt bindings work
+    set('useOptionAsMetaKey', $(true));
 
     // Opaque, so Terminal's background matches the solid background Vim paints
     set('BackgroundColor', color(p.background));
