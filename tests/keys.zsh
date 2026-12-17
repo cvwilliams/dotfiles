@@ -10,12 +10,12 @@ typeset -i failures=0
 fail() { print -r -- "keys ($1):"; shift; print -r -- "  $*"; (( failures++ )); }
 expect() { [[ $3 == "$2" ]] || fail "$1" "expected ${(q+)2}, got ${(q+)3}"; }
 
-# Type each key argument into a fresh interactive zsh, with a pause between
-# them, then exit. Killed after 30 seconds so a stuck picker fails instead of
-# hanging the suite.
+# Type each key argument into a fresh interactive zsh, each once the shell
+# has dealt with the last (tests/tty.pl), then exit. Stopped after 30 seconds
+# so a stuck picker fails instead of hanging the suite.
+TESTS=${${(%):-%x}:A:h}
 in_shell() {
-  ( sleep 1.5; local k; for k in "$@" $'exit\r'; do print -rn -- "$k"; sleep 0.5; done; sleep 0.5 ) \
-    | TERM=xterm-256color perl -e 'alarm 30; exec @ARGV' script -q /dev/null zsh -i >/dev/null 2>&1
+  TERM=xterm-256color TTY_TIMEOUT=30 perl $TESTS/tty.pl "$@" $'exit\r' -- zsh -i >/dev/null 2>&1
 }
 OUT=~/keys-out.txt
 result() { command cat $OUT 2>/dev/null; }
@@ -61,6 +61,15 @@ P=~/keys-paths; mkdir -p $P/sub; : > $P/sub/plain.txt; print '#!/bin/sh' > $P/ru
 command rm -f $OUT
 in_shell $'print -s "print -r -- from-history"\r' $'\x12' 'fromhist' $'\r' " > $OUT"$'\r'
 expect "ctrl-r puts the picked command on the line" from-history "$(result)"
+
+# Ctrl-R: the newest of several matches comes first, and a repeat counts as new
+command rm -f $OUT
+in_shell $'print -s "print -r -- old-pick"; print -s "print -r -- new-pick"; print -s "print -r -- old-pick"\r' \
+  $'\x12' 'pick' $'\r' " > $OUT"$'\r'
+expect "ctrl-r lists the newest first" old-pick "$(result)"
+command rm -f $OUT
+in_shell $'print -s "print -r -- one-pick"; print -s "print -r -- two-pick"\r' $'\x12' 'pick' $'\r' " > $OUT"$'\r'
+expect "ctrl-r lists the newest first (2)" two-pick "$(result)"
 
 # Ctrl-T: the picked path goes in at the cursor, quoted
 D=~/keys-files; command rm -rf $D; mkdir -p "$D/sub dir"; : > "$D/sub dir/target.txt"; : > $D/other.txt

@@ -72,11 +72,9 @@ cat_out=$(_cat_render -H 2 --paging=never $REPO/zshrc 2>&1)   # -H draws a line 
 has "cat -h highlights with the theme" "$want" "$cat_out"
 
 # The picker: type part of a name, press Enter
-( sleep 1; print -rn -- everf; sleep 0.6; print -rn -- $'\r'; sleep 1.5 ) \
-  | TERM=xterm-256color perl -e 'alarm 20; exec @ARGV' script -q /dev/null zsh -i -c theme >/dev/null 2>&1
+TERM=xterm-256color TTY_READY=$'\e[?1049h' perl $REPO/tests/tty.pl everf $'\r' -- zsh -i -c theme >/dev/null 2>&1
 expect "picking a theme switches to it" everforest "$(<$choice)"
-( sleep 1; print -rn -- gith; sleep 0.6; print -rn -- $'\e'; sleep 1 ) \
-  | TERM=xterm-256color perl -e 'alarm 20; exec @ARGV' script -q /dev/null zsh -i -c theme >/dev/null 2>&1
+TERM=xterm-256color TTY_READY=$'\e[?1049h' perl $REPO/tests/tty.pl gith $'\e' -- zsh -i -c theme >/dev/null 2>&1
 expect "Esc keeps the theme" everforest "$(<$choice)"
 
 # Terminal.app: the switcher asks for the theme's profile for the current mode.
@@ -119,8 +117,7 @@ expect "a random session switches only its own tab" "Gruvbox ${(C)mode}|/dev/tty
 # Choosing a theme ends random, even in sessions that had picked another
 theme solarized >/dev/null
 expect "a fixed theme wins over the session's pick" solarized "$(DOTFILES_THEME=one zsh -i -c '_theme_current; print -r -- $REPLY' 2>/dev/null)"
-( sleep 1; print -rn -- rand; sleep 0.6; print -rn -- $'\r'; sleep 1.5 ) \
-  | TERM=xterm-256color perl -e 'alarm 20; exec @ARGV' script -q /dev/null zsh -i -c theme >/dev/null 2>&1
+TERM=xterm-256color TTY_READY=$'\e[?1049h' perl $REPO/tests/tty.pl rand $'\r' -- zsh -i -c theme >/dev/null 2>&1
 expect "Random can be picked in the menu" random "$(<$choice)"
 
 (( failures == 0 ))

@@ -31,6 +31,18 @@ bench "a redraw with no change (cursor moves)" 200 '_highlight_line'
 BUFFER=${(l:5000::echo foo | grep bar ; :)}
 bench "a 5,000-character paste"                10 '_highlight_last=; _highlight_line'
 
+print -r -- $'\nPickers (10,000 lines, like a long Ctrl-R history)'
+shown=(); for (( i = 1; i <= 10000; i++ )); do shown+=("git commit -m \"change $i\" -- src/file$i.zsh"); done
+_pick_lines=() _pick_pool=() _pick_poolq=""
+bench "get the lines ready (once per pick)"     10 '_pick_index'
+bench "filter: a first letter"                  10 '_pick_poolq=; _pick_filter g'
+bench "filter: a word"                          10 '_pick_poolq=; _pick_filter commit'
+bench "filter: one more letter (narrows)"       10 '_pick_filter g; _pick_filter gi'
+# A separate history in memory only (fc -p, no file), so yours isn't touched
+fc -p; HISTSIZE=50000; for (( i = 1; i <= 20000; i++ )); do print -s "echo history line $(( i % 15000 ))"; done
+bench "Ctrl-R's list from 20,000 history lines" 5 'cmds=("${(@u)${(@v)history}}")'
+bench "emily's cheats (after the first time)"  50 '_emily_load'
+
 print -r -- $'\nTools'
 bench "vim (start and quit)"                   10 'vim -N -u $REPO/vimrc -i NONE -n -es -c "qa!"'
 bench "cat zshrc (colored)"                    10 '_cat_render --paging=never $REPO/zshrc'

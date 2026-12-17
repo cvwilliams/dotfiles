@@ -38,11 +38,15 @@ SPROMPT='%F{yellow}❯%f %F{red}%R%f → %F{green}%r%f?  %By%b yes · %Bn%b run 
 # ==============================================================================
 # Rebuild the completion cache at most once a day; otherwise load it as-is (-C).
 # The (#q...) glob qualifier needs EXTENDED_GLOB, enabled just for this check.
+# compinit only rewrites the cache when something changed, so its date is
+# moved on afterwards (in the background): otherwise, a day after the last
+# change, every new shell would do the full check (about 12 ms more).
 autoload -U compinit
 () {
   setopt local_options extended_glob
   if [[ -n ~/.zcompdump(#qN.mh+24) || ! -f ~/.zcompdump ]]; then
     compinit
+    command touch ~/.zcompdump &!
   else
     compinit -C
   fi
