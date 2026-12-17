@@ -1,0 +1,62 @@
+# Bluloco: Bluloco Dark (dark) and Bluloco Light (light)
+# Palette: https://github.com/uloco/bluloco.nvim (LGPL-3.0), by uloco
+# An independent implementation of the palette, read by vimrc, the Terminal
+# profile generator and the theme command (functions.zsh).
+#   bg_alt    = current line, status line  sel       = selection
+#   border    = split lines, ~ and hidden characters
+#   comment   = comments, and ANSI bright black      strong = bold text
+#   search    = search match background   on_search = text drawn on it
+#   ansi_*    = the ANSI black and white slots (the other ANSI colors are
+#               red, green, yellow, blue, purple and cyan)
+
+name        Bluloco
+dark_name   Bluloco Dark
+light_name  Bluloco Light
+
+[dark]
+bg                #282C34
+bg_alt            #2C313A
+sel               #274670
+border            #3E4452
+comment           #636D83
+fg_dim            #8F9AAE
+fg                #ABB2BF
+strong            #CDD4E0
+red               #FF6480
+orange            #FF936A
+yellow            #F9C859
+green             #3FC56B
+cyan              #5FB9BC
+blue              #10B1FE
+purple            #9F7EFE
+brown             #CE9887
+search            #F9C859
+cursearch         #FF936A
+on_search         #282C34
+ansi_black        #41444D
+ansi_white        #CDD4E0
+ansi_bright_white #FFFFFF
+
+[light]
+bg                #F9F9F9
+bg_alt            #ECEDEE
+sel               #D2ECFF
+border            #D3D3D3
+comment           #A0A1A7
+fg_dim            #676A77
+fg                #383A42
+strong            #1F2026
+red               #D52753
+orange            #DF631C
+yellow            #C5A332
+green             #23974A
+cyan              #047485
+blue              #275FE4
+purple            #823FF1
+brown             #A05A48
+search            #B1EACF
+cursearch         #F9C859
+on_search         #383A42
+ansi_black        #373A41
+ansi_white        #BABBC2
+ansi_bright_white #D3D3D3
