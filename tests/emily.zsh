@@ -8,14 +8,15 @@ typeset -i failures=0
 fail() { print -r -- "emily ($1):"; shift; print -r -- "  $*"; (( failures++ )); }
 expect() { [[ $3 == "$2" ]] || fail "$1" "expected ${(q+)2}, got ${(q+)3}"; }
 
-# Run a command in a real terminal, typing each key argument with a pause.
-# Its stdout should be redirected to a file inside the command. Each run is
-# killed after 20 seconds, so a picker left waiting for keys fails the check
-# instead of hanging the whole suite.
+# Run a command in a real terminal and type each key argument into it, each
+# once the picker has dealt with the last (tests/tty.pl). Its stdout should be
+# redirected to a file inside the command. Each run is stopped after 20
+# seconds, so a picker left waiting for keys fails the check instead of
+# hanging the whole suite.
+TESTS=${${(%):-%x}:A:h}
 in_tty() {
   local cmd=$1; shift
-  ( sleep 1; local k; for k in "$@"; do print -rn -- "$k"; sleep 0.4; done; sleep 0.8 ) \
-    | TERM=xterm-256color perl -e 'alarm 20; exec @ARGV' script -q /dev/null zsh -i -c "$cmd" >/dev/null 2>&1
+  TERM=xterm-256color TTY_READY=$'\e[?1049h' perl $TESTS/tty.pl "$@" -- zsh -i -c "$cmd" >/dev/null 2>&1
 }
 OUT=~/emily-out.txt
 result() { command cat $OUT 2>/dev/null; }

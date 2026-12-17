@@ -5,6 +5,7 @@
 # compares the visible text of each prompt part. Exits non-zero on any failure.
 
 typeset -i failures=0
+TESTS=${${(%):-%x}:A:h}   # for tty.pl, which types into a real terminal
 export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
 
@@ -121,12 +122,12 @@ path=(~/stub $path)
 
 command rm -f ~/notified.txt
 FRONT=Safari TERM_PROGRAM=Apple_Terminal _prompt_notify 95 0 "make build"
-sleep 1
+for i in {1..30}; do [[ -s ~/notified.txt ]] && break; sleep 0.1; done   # it's sent in the background
 expect "notify when Terminal is in the background" \
   "make build finished after 1m 35s ✓ Terminal" "$(cat ~/notified.txt 2>/dev/null)"
 command rm -f ~/notified.txt
 FRONT=Terminal TERM_PROGRAM=Apple_Terminal _prompt_notify 95 1 "make build"
-sleep 1
+sleep 0.3   # (it decides before sending anything; this is in case it sent one anyway)
 expect "no notification while Terminal is in front" "" "$(cat ~/notified.txt 2>/dev/null)"
 path=(${path:#$HOME/stub})
 
@@ -135,8 +136,8 @@ path=(${path:#$HOME/stub})
 # as just "❯ command", without the folder and git parts
 # (script(1) records what the screen receives while keys are typed into the shell)
 command rm -f ~/transient.txt
-( sleep 2; print -n 'echo transient-ok\r'; sleep 2; print -n 'exit\r'; sleep 1 ) \
-  | ( cd ~/repo && TERM=xterm-256color ZDOTDIR=$HOME script -q ~/transient.txt zsh -i >/dev/null 2>&1 )
+( cd ~/repo && TERM=xterm-256color ZDOTDIR=$HOME TTY_LOG=~/transient.txt \
+    perl $TESTS/tty.pl $'echo transient-ok\r' $'exit\r' -- zsh -i >/dev/null 2>&1 )
 out=$(sed -E $'s/\x1b\\[[0-9;?]*[A-Za-z]//g' ~/transient.txt 2>/dev/null | tr '\r' '\n')
 lines=("${(@f)out}")
 (( ${lines[(Ie)❯ echo transient-ok]} )) \
@@ -148,9 +149,8 @@ lines=("${(@f)out}")
 # one letter from the prompt's internal _prompt_git, which must never be offered.
 # (Ctrl-C and Ctrl-D at the end, so a shell still asking can't keep the test waiting)
 command rm -f ~/correct.txt
-( sleep 2; print -n 'gti --version\r'; sleep 1; print -n 'y'; sleep 1; print -n 'prompt_git\r'; sleep 1
-  print -n 'exit\r'; sleep 1; print -n '\x03'; sleep 0.5; print -n '\x04'; sleep 0.5; print -n '\x04' ) 2>/dev/null \
-  | ( cd ~ && TERM=xterm-256color ZDOTDIR=$HOME script -q ~/correct.txt zsh -i >/dev/null 2>&1 )
+( cd ~ && TERM=xterm-256color ZDOTDIR=$HOME TTY_LOG=~/correct.txt perl $TESTS/tty.pl \
+    $'gti --version\r' y $'prompt_git\r' $'exit\r' $'\x03' $'\x04' $'\x04' -- zsh -i >/dev/null 2>&1 )
 out=$(sed -E $'s/\x1b\\[[0-9;?]*[A-Za-z]//g' ~/correct.txt 2>/dev/null | tr '\r' '\n')
 lines=("${(@f)out}")
 correct_fail() { print -r -- "prompt (correction): $1"; print -r -- "$out" | grep -v '^ *$' | tail -10; (( failures++ )) }

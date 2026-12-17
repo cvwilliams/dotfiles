@@ -26,8 +26,7 @@ for entry in $_tb_tools; do
 done
 has "toolbox runs a tool" "SHA-256" "$(toolbox checksum hi)"
 toolbox nonsense 2>/dev/null && fail "unknown tool" "should fail"
-( sleep 1; print -rn -- rot; sleep 0.6; print -rn -- $'\r'; sleep 0.8 ) \
-  | TERM=xterm-256color perl -e 'alarm 20; exec @ARGV' script -q /dev/null \
+TERM=xterm-256color TTY_READY=$'\e[?1049h' perl $TESTS/tty.pl rot $'\r' -- \
       zsh -i -c "toolbox; read -z line; print -r -- \$line > $T/menu.out" >/dev/null 2>&1
 expect "picking a tool puts it on the prompt" rotate-image "$(command cat $T/menu.out 2>/dev/null)"
 
@@ -38,20 +37,28 @@ if [[ -s clip.mov && -s wide.mov ]]; then
   info=$(media-info clip.mov)
   has "media-info" "Length      0:02" "$info"
   has "media-info video" "H.264, 160×120, 30 fps" "$info"
-  expect "convert-video" clip-converted.mp4 "$(convert-video mp4 clip.mov)"
+  # Each conversion takes a couple of seconds, so they run side by side (each
+  # writes its own file) and are checked once they've all finished
+  convert-video mp4 clip.mov >| $T/convert.out 2>&1 &
+  trim-video clip.mov 0.5 1.5 >| $T/trim.out 2>&1 &
+  resize-video 480p wide.mov >| $T/resize.out 2>&1 &
+  # A big ProRes copy, so compressing really has something to shrink
+  { avconvert -s wide.mov -p PresetAppleProRes422LPCM -o big.mov >/dev/null 2>&1
+    compress-video big.mov >| $T/compress.out 2>&1 } &
+  compress-video clip.mov >| $T/small.out 2>&1 &
+  wait
+  expect "convert-video" clip-converted.mp4 "$(<$T/convert.out)"
   [[ $(file -b clip-converted.mp4) == *MP4* ]] || fail "convert-video" "not an MP4: $(file -b clip-converted.mp4)"
   has "convert-video keeps the picture" "H.264, 160×120" "$(media-info clip-converted.mp4)"
-  expect "trim-video" clip-trimmed.mov "$(trim-video clip.mov 0.5 1.5)"
+  expect "trim-video" clip-trimmed.mov "$(<$T/trim.out)"
   has "trim-video length" "Length      0:01" "$(media-info clip-trimmed.mov)"
-  has "resize-video" "wide-480p.mov" "$(resize-video 480p wide.mov)"
+  has "resize-video" "wide-480p.mov" "$(<$T/resize.out)"
   has "resize-video size" "640×360" "$(media-info wide-480p.mov)"
-  # A big ProRes copy, so compressing really has something to shrink
-  avconvert -s wide.mov -p PresetAppleProRes422LPCM -o big.mov >/dev/null 2>&1
-  out=$(compress-video big.mov)
+  out=$(<$T/compress.out)
   has "compress-video" "big-small.mp4" "$out"
   has "compress-video shrinks it" "(-" "$out"
   has "compress-video makes HEVC" "HEVC, 1280×720" "$(media-info big-small.mp4 2>/dev/null)"
-  has "compress-video leaves small files alone" "already small" "$(compress-video clip.mov)"
+  has "compress-video leaves small files alone" "already small" "$(<$T/small.out)"
   [[ -e clip-small.mp4 ]] && fail "compress-video" "kept a copy bigger than the original"
   extract-audio clip.mov 2>/dev/null && fail "extract-audio" "a silent movie has no sound to extract"
   trim-video clip.mov 2 1 2>/dev/null && fail "trim-video" "an end before the start should fail"
@@ -66,9 +73,12 @@ perl -e '
   print "RIFF", pack("V", 36 + length $data), "WAVEfmt ", pack("VvvVVvv", 16, 1, 1, $rate, $rate * 2, 2, 16),
         "data", pack("V", length $data), $data;' > tone.wav
 afinfo_type() { afinfo "$1" 2>/dev/null | awk '/File type ID/ {t=$NF} /Data format/ {sub(/.*Hz, /, ""); sub(/ .*/, ""); print t, $0}'; }
-expect "convert-audio m4a" tone-converted.m4a "$(convert-audio m4a tone.wav)"
+convert-audio m4a tone.wav >| $T/m4a.out 2>&1 &     # side by side, as for the videos
+convert-audio flac tone.wav >| $T/flac.out 2>&1 &
+wait
+expect "convert-audio m4a" tone-converted.m4a "$(<$T/m4a.out)"
 expect "convert-audio m4a is AAC" "m4af aac" "$(afinfo_type tone-converted.m4a)"
-expect "convert-audio flac" tone-converted.flac "$(convert-audio flac tone.wav)"
+expect "convert-audio flac" tone-converted.flac "$(<$T/flac.out)"
 expect "convert-audio flac is FLAC" "flac flac" "$(afinfo_type tone-converted.flac)"
 convert-audio wav tone-converted.m4a >/dev/null
 expect "convert-audio wav is PCM" "WAVE Int16" "$(afinfo_type tone-converted-converted.wav)"
@@ -177,7 +187,7 @@ expect "awake runs a command" done "$(awake print done)"
 has "appcheck" "Gatekeeper     yes" "$(appcheck Calculator)"
 mkdir -p Fake.app/Contents && xattr -w com.apple.quarantine "0083;00000000;Test;" Fake.app
 has "appcheck sees quarantine" "Quarantined    yes" "$(appcheck $T/Fake.app)"
-( sleep 1; print -rn -- y; sleep 1 ) | perl -e 'alarm 20; exec @ARGV' script -q /dev/null \
+TERM=xterm-256color TTY_READY='[y/N]' perl $TESTS/tty.pl y -- \
   zsh -i -c "appcheck --fix $T/Fake.app" >/dev/null 2>&1
 xattr -p com.apple.quarantine Fake.app >/dev/null 2>&1 && fail "appcheck --fix" "quarantine still there"
 
@@ -192,7 +202,7 @@ defaults() {
   esac
 }
 killall() { :; }
-caffeinate() { sleep 30; }
+caffeinate() { exec sleep 30; }   # one process, like the real one, so present off can stop it
 tccutil() { print -r -- "tccutil $*" >> $T/tccutil.log; }
 screencapture() { print -r -- "screencapture $*"; [[ -n ${@[-1]} && ${@[-1]} != -* ]] && : > "${@[-1]}"; }
 networkQuality() { print -r -- '{"dl_throughput": 235200000, "ul_throughput": 70200000, "responsiveness": 487.4, "base_rtt": 18}'; }
