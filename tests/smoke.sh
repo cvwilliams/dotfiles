@@ -67,6 +67,12 @@ pass "install.sh links files and is safe to re-run"
 HOME="$TEST_HOME" git config alias.st >/dev/null || fail "git aliases missing"
 pass "git keeps your identity and loads gitconfig"
 
+# A Mac with its own git and shell settings keeps them all (tests/install.sh)
+out="$(bash "$REPO/tests/install.sh" "$TEST_HOME/install" 2>&1)" \
+  || fail "install.sh keeping what's there:
+$out"
+pass "install.sh keeps the git and shell settings already there"
+
 # git cleanup (normal and squash merges) and git recent (tests/git-aliases.sh)
 out="$(HOME="$TEST_HOME" bash "$REPO/tests/git-aliases.sh" 2>&1)" \
   || fail "git cleanup / git recent:

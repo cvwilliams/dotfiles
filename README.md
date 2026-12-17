@@ -365,7 +365,8 @@ Everything looks good.
 
 It reads the links from `install.sh` and the preferences from `macos.sh`, so
 it never falls out of step with them. It also mentions old `.backup` files
-`install.sh` left behind, and uncommitted changes in the repo. It changes
+`install.sh` left behind (naming any settings in them that nothing loads any
+more, with secrets cut short), and uncommitted changes in the repo. It changes
 nothing, and exits non-zero when something needs fixing.
 
 `dotfiles uninstall` undoes the install; see [Uninstall](#uninstall).
@@ -491,8 +492,24 @@ git clone https://github.com/cvwilliams/dotfiles.git ~/Projects/dotfiles
 already there is renamed to `<name>.backup-<timestamp>`, never deleted. It is
 safe to run again.
 
-On first install, the name and email from your existing `~/.gitconfig` are
-moved into `~/.gitconfig.local`. On a new machine, set them there:
+**What's already on the Mac is kept**, so the dotfiles can go on top of an
+existing setup, such as a work laptop's:
+
+- Every setting in your own `~/.gitconfig` (name, email, signing key,
+  credential helpers, aliases, `includeIf` work configs...) is copied into
+  `~/.gitconfig.local`, which is loaded after the repo's `gitconfig`. Where the
+  repo sets something too, the repo's setting is used. Any of yours that
+  differ are listed, so you can put them back in `~/.gitconfig.local`.
+- Your own `~/.zshrc` and `~/.zprofile` go into `~/.zshrc.local` and
+  `~/.zprofile.local`, which load after the repo's files, so your aliases,
+  `PATH`, tool setup and secrets keep working. If a `.local` file exists
+  already, they're added at its end. A line that loaded the `.local` file
+  becomes a comment, since it would now load the file inside itself.
+- Running it again, or after uninstalling, adds nothing twice, and the old
+  files are still kept as `.backup` files. `dotfiles doctor` points out any
+  backup that still has settings nothing loads.
+
+On a new machine, set your name and email in `~/.gitconfig.local`:
 
 ```bash
 git config --file ~/.gitconfig.local user.name "Your Name"
@@ -556,6 +573,14 @@ It lists what it will do and asks first (`-n` only lists, `-y` doesn't ask):
 - Removes the links `install.sh` made, and puts back the files they replaced
   (the newest `.backup-<timestamp>` of each). Anything that isn't a link into
   the repo is left alone.
+- Takes back out what `install.sh` copied into the `.local` files from the
+  files it puts back, so nothing is set twice: the block it moved from your
+  old `~/.zshrc` or `~/.zprofile` (unless you've changed it since; then it
+  says so), and the git settings with the same value as in your old
+  `~/.gitconfig`. A `.local` file left with nothing else in it is deleted.
+- Keeps the settings you added since working: if the old `~/.gitconfig`
+  doesn't read `~/.gitconfig.local`, it adds an include of it, and if the
+  old `~/.zshrc` doesn't load `~/.zshrc.local`, it says which line to add.
 - If there was no `~/.gitconfig` to put back, it writes one that just
   includes `~/.gitconfig.local`, so git keeps your name and email.
 - Deletes the caches and saved state the dotfiles made: `~/.cache/dotfiles`,
@@ -563,8 +588,8 @@ It lists what it will do and asks first (`-n` only lists, `-y` doesn't ask):
   (`~/.zcompdump`, `~/.zsh/cache`), `z`'s folder list, the toolbox's state
   (such as `speedtest` history), Vim's undo files (`~/.vim/undo`), and the
   compiled `.zwc` files in the repo.
-- Keeps what's yours: your shell history, `~/.gitconfig.local`,
-  `~/.zshrc.local`, `~/.zprofile.local`, your own cheat sheets in
+- Keeps what's yours: your shell history, your own settings in
+  `~/.gitconfig.local`, `~/.zshrc.local` and `~/.zprofile.local`, your own cheat sheets in
   `~/.local/share/emily`, and the repo itself.
 
 It doesn't undo `macos.sh` (change those back in System Settings) or remove the

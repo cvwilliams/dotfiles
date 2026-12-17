@@ -68,9 +68,13 @@ for f in .cache/dotfiles .config/dotfiles .zcompdump .zcompdump.zwc .zsh .local/
   [[ -e "$U/$f" ]] && fail "caches" "$f is still there"
 done
 [[ -e "$COPY/functions.zsh.zwc" || -e "$COPY/toolbox/mac.zsh.zwc" ]] && fail "caches" "compiled .zwc files are still in the repo"
-for f in .zsh_history .zshrc.local .local/share/emily/mine.cheat .gitconfig.local; do
+for f in .zsh_history .zshrc.local .local/share/emily/mine.cheat; do
   [[ -e "$U/$f" ]] || fail "keeps yours" "$f was deleted"
 done
+# ~/.gitconfig.local only held the name and email install.sh copied from the
+# old ~/.gitconfig, which is back, so it's gone and git still has them
+[[ -e "$U/.gitconfig.local" ]] && fail "copies" "~/.gitconfig.local only held copies, but is still there"
+[[ "$(HOME="$U" git config user.name)" == "Test Person" ]] || fail "old gitconfig" "git lost the name"
 [[ -x "$COPY/install.sh" ]] || fail "keeps the repo" "the repo was touched"
 # A new shell starts without the dotfiles
 out="$(HOME="$U" ZDOTDIR="$U" zsh -l -i -c 'whence -w ll theme; print status=$?' </dev/null 2>&1)"
