@@ -84,9 +84,9 @@ shows the version that matches your theme.*
   using the chosen theme's profiles so the shell matches Vim
 
 **Themes** (`themes/`, `terminal/`)
-- 9 color themes, each with a dark and a light palette: Oceanic Next,
-  Catppuccin, Solarized, Gruvbox, Rosé Pine, Tokyo Night, Everforest, GitHub
-  and One. Each theme is one small file, the only place its colors live
+- 11 color themes, each with a dark and a light palette: Oceanic Next,
+  Catppuccin, Solarized, Gruvbox, Rosé Pine, Tokyo Night, Everforest, GitHub,
+  One, Monokai and Bluloco. Each theme is one small file, the only place its colors live
 - `theme` opens a picker with a preview of each theme in its own colors (a
   prompt, a listing, some code); Enter switches. `theme gruvbox` switches
   directly and `theme --list` lists them
@@ -637,7 +637,9 @@ by Dmitri Voronianski, [Catppuccin](https://github.com/catppuccin/catppuccin),
 [Tokyo Night](https://github.com/enkia/tokyo-night-vscode-theme) by enkia,
 [Everforest](https://github.com/sainnhe/everforest) by Sainnhe Park, GitHub's
 [Primer](https://primer.style/primitives) colors, and Atom's One Dark and One
-Light, all MIT licensed. The Vim colorscheme and Terminal profiles here are
+Light, all MIT licensed; [Bluloco](https://github.com/uloco/bluloco.nvim) by
+uloco (LGPL-3.0); and the classic [Monokai](https://monokai.nl) colors by Wimer
+Hazenberg, whose light palette is this repo's own adaptation. The Vim colorscheme and Terminal profiles here are
 independent implementations of those palettes, not copies of the themes
 themselves; a few colors the originals don't define (such as some selection
 and search backgrounds) are this repo's own.

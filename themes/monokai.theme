@@ -1,0 +1,65 @@
+# Monokai: Monokai Dark (dark) and Monokai Light (light)
+# Palette: Monokai by Wimer Hazenberg (https://monokai.nl), the classic
+# TextMate/Sublime Text colors. Monokai has no light variant, so the light
+# palette is this repo's own: the same hues, darkened to read on a light
+# background.
+# An independent implementation of the palette, read by vimrc, the Terminal
+# profile generator and the theme command (functions.zsh).
+#   bg_alt    = current line, status line  sel       = selection
+#   border    = split lines, ~ and hidden characters
+#   comment   = comments, and ANSI bright black      strong = bold text
+#   search    = search match background   on_search = text drawn on it
+#   ansi_*    = the ANSI black and white slots (the other ANSI colors are
+#               red, green, yellow, blue, purple and cyan)
+
+name        Monokai
+dark_name   Monokai Dark
+light_name  Monokai Light
+
+[dark]
+bg                #272822
+bg_alt            #3E3D32
+sel               #49483E
+border            #5F5E50
+comment           #75715E
+fg_dim            #A59F85
+fg                #F8F8F2
+strong            #FFFFFF
+red               #F92672
+orange            #FD971F
+yellow            #E6DB74
+green             #A6E22E
+cyan              #A1EFE4
+blue              #66D9EF
+purple            #AE81FF
+brown             #CC6633
+search            #E6DB74
+cursearch         #FD971F
+on_search         #272822
+ansi_black        #49483E
+ansi_white        #CFCFC2
+ansi_bright_white #F8F8F2
+
+[light]
+bg                #FAFAF5
+bg_alt            #EFEEE6
+sel               #E2E0D2
+border            #D3D0C1
+comment           #9A9580
+fg_dim            #6E6A5A
+fg                #272822
+strong            #12120F
+red               #E0115F
+orange            #CF6A00
+yellow            #A08A00
+green             #5E8C00
+cyan              #00899E
+blue              #2A75C5
+purple            #7E4BDB
+brown             #B05A1E
+search            #E6DB74
+cursearch         #FD971F
+on_search         #272822
+ansi_black        #272822
+ansi_white        #9A9580
+ansi_bright_white #E2E0D2

@@ -23,7 +23,7 @@ for k in ${=${"$(<$REPO/vimrc)"//[^a-z_.]/ }}; do [[ $k == p.[a-z_]## ]] && keys
 keys=(${(u)keys})
 (( ${#keys} >= 20 )) || fail "vimrc colors" "found only: $keys"
 themes=($REPO/themes/*.theme(N:t:r))
-expect "9 themes" 9 ${#themes}
+expect "11 themes" 11 ${#themes}
 for t in $themes; do
   _theme_read $t
   for k in name dark_name light_name; do [[ -n $_theme[$k] ]] || fail "$t" "no $k line"; done
@@ -38,7 +38,7 @@ done
 # --- Choosing a theme ------------------------------------------------------------------------
 expect "oceanic next before any choice" oceanic-next "$(_theme_current; print -r -- $REPLY)"
 list=$(theme --list)
-expect "theme --list (9 themes and random)" 10 "$(print -r -- $list | command grep -c .)"
+expect "theme --list (11 themes and random)" 12 "$(print -r -- $list | command grep -c .)"
 has "theme --list marks the current theme" "* oceanic-next   Oceanic Next / Oceanic Next Light" "$list"
 has "theme switches" "Theme: Gruvbox (Gruvbox Dark when dark, Gruvbox Light when light)" "$(theme gruvbox)"
 expect "theme saves the choice" gruvbox "$(<$choice)"
@@ -92,7 +92,7 @@ expect "Terminal switches every tab to the theme's profile" "Everforest ${(C)mod
 
 # --- Random ----------------------------------------------------------------------------------
 out=$(theme random; print -r -- "session=$DOTFILES_THEME")
-has "theme random" "Theme: random. Each new session picks one of the 9 themes" "$out"
+has "theme random" "Theme: random. Each new session picks one of the 11 themes" "$out"
 expect "theme random saves it" random "$(<$choice)"
 session=${out##*session=}
 _theme_exists $session || fail "theme random" "picked ${(q+)session}, which isn't a theme"
