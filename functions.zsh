@@ -245,11 +245,18 @@ _cat_render() {
       fi
       zstat -A st +size -- "$src"; size=$st[1]
 
-      # The text, one array element per line (keeping blank and final lines)
+      # The text, one array element per line (keeping blank and final lines).
+      # Read whole with sysread and split once: reading line by line took
+      # 10 ms for a 700-line file. A last newline ends the last line rather
+      # than starting an empty one.
       local -a lines shown
-      local line
-      lines=()
-      while IFS= read -r line || [[ -n $line ]]; do lines+=("$line"); done < "$src"
+      local data="" chunk="" rfd
+      if sysopen -r -u rfd -- "$src" 2>/dev/null; then
+        while sysread -i $rfd -s 1048576 chunk; do data+=$chunk; done
+        exec {rfd}<&-
+      fi
+      lines=("${(@ps:\n:)data}")
+      [[ $data == *$'\n' ]] && lines[-1]=()
 
       if (( showall )); then
         shown=("${(@f)$(command cat -v -- "$src" \
@@ -993,23 +1000,27 @@ pick() {
   done
 
   # (all locals declared up front: re-declaring an existing one prints its value)
-  local -a all heads shown details fields colw colmax colcolor matches out strong weak cells dlines
-  local -A cell marked
+  local -a all heads shown details fields colw colmax colcolor matches out cells dlines
+  local -a _pick_lines _pick_pool   # for _pick_filter
+  local -A marked
   local -i i k n idx cur=1 top=1 rows width ok=0 dmax=1 tty avail used cap
-  local line key k2 k3 flags pat sub lq lt screen stty_saved bar row gut d plain c
+  local line key k2 k3 flags sub screen stty_saved bar row gut d plain c _pick_poolq="" fq=$'\0'
   if (( $# )); then all=("$@")
   elif [[ ! -t 0 ]]; then all=("${(@f)$(command cat)}")
   fi
   (( hlines )) && { heads=("${(@)all[1,hlines]}"); all=("${(@)all[hlines+1,-1]}"); }
 
-  # Split each line into what's matched, its columns, and its detail
+  # Split each line into what's matched, its columns, and its detail. Plain
+  # lines, and one column (Ctrl-R's history), are done for the whole list at
+  # once; a long history would take a moment line by line.
   local -A named=(default 39 cyan 36 blue 34 green 32 yellow 33 magenta 35 red 31 grey 90)
   for c in ${(s:,:)colorspec}; do colcolor+=($'\e['"${named[$c]:-39}m"); done
-  for (( i = 1; i <= ${#all}; i++ )); do
+  if (( ! detail && ncols <= 1 )); then
+    if (( ncols )); then shown=("${(@)all%%$'\t'*}"); else shown=("${(@)all}"); fi
+  else for (( i = 1; i <= ${#all}; i++ )); do
     if (( ncols )); then
       fields=("${(@ps:\t:)all[i]}")
-      for (( k = 1; k <= ncols; k++ )); do
-        cell[$i:$k]=${fields[k]}
+      for (( k = 1; k < ncols; k++ )); do   # (the last column gets the rest of the width)
         (( ${#fields[k]} > ${colmax[k]:-0} )) && colmax[k]=${#fields[k]}
       done
       shown+=("${(j:  :)${(@)fields[1,ncols]}}")
@@ -1025,8 +1036,10 @@ pick() {
       dlines=("${(@ps:\x1f:)details[i]}")
       (( ${#dlines} > dmax )) && dmax=${#dlines}
     fi
-  done
+  done; fi
   (( dmax > 4 )) && dmax=4
+
+  _pick_index
 
   # The current-row bar and gutter: the theme's current-line color
   _theme_line_bg; bar=$REPLY
@@ -1041,24 +1054,9 @@ pick() {
   {
     while :; do
       # --- filter: substring matches first (earliest first), then letters-in-order
-      matches=()
+      # (only when the query changed: moving up and down doesn't search again)
       flags="(#i)"; [[ $query == *[[:upper:]]* ]] && flags=""
-      if [[ -z $query ]]; then
-        (( ${#all} )) && matches=({1..${#all}})
-      else
-        sub="*${(b)query}*"
-        pat="*${(j:*:)${(@b)${(s::)query}}}*"
-        strong=() weak=()
-        lq=$query; [[ -n $flags ]] && lq=${(L)query}
-        for (( i = 1; i <= ${#shown}; i++ )); do
-          if [[ ${shown[i]} == ${~flags}${~sub} ]]; then
-            lt=${shown[i]}; [[ -n $flags ]] && lt=${(L)lt}
-            strong+=("${(l:6::0:)${lt[(i)${(b)lq}]}}${(l:6::0:)i}")
-          elif [[ ${shown[i]} == ${~flags}${~pat} ]]; then weak+=($i); fi
-        done
-        matches=(${${(o)strong}#??????} $weak)
-        matches=(${matches##0#})   # drop the padding zeros
-      fi
+      if [[ $query != "$fq" ]]; then _pick_filter "$query"; matches=("${reply[@]}") fq=$query; fi
       (( cur > ${#matches} )) && cur=${#matches}
       (( cur < 1 )) && cur=1
 
@@ -1104,10 +1102,11 @@ pick() {
         sub=0; [[ -n $query && ${shown[idx]} == ${~flags}*${(b)query}* ]] && sub=1
         row=""
         if (( ncols )); then
+          fields=("${(@ps:\t:)all[idx]}")
           for (( k = 1; k <= ncols; k++ )); do
-            _pick_fit "${cell[$idx:$k]}" ${colw[k]} $(( k < ncols ))
+            _pick_fit "${fields[k]}" ${colw[k]} $(( k < ncols ))
             if [[ -n $style ]] && (( k == ncols )); then
-              _pick_style "$style" "$REPLY" "${cell[$idx:$k]}" "$query" "$flags" $sub $(( n == cur ))
+              _pick_style "$style" "$REPLY" "${fields[k]}" "$query" "$flags" $sub $(( n == cur ))
             else
               _pick_hl "$REPLY" "$query" "$flags" $sub "${colcolor[k]:-$'\e[39m'}"
             fi
@@ -1181,6 +1180,55 @@ pick() {
   }
   (( ok )) || return 130
   print -rl -- "${out[@]}"
+}
+
+# What _pick_filter searches, from pick's shown lines: each as
+# "text<US>number", the number padded to 6 digits (US is \x1f, so it's taken
+# out of the text first). Made in one printf: ${a:^b} pairs up the two lists.
+_pick_index() {
+  local -a nums
+  local out
+  _pick_lines=()
+  (( ${#shown} )) || return 0
+  nums=({1..${#shown}}); nums=(${(l:6::0:)nums})
+  printf -v out '%s\x1f%s\x1e' "${(@)${(@)${(@)shown//$'\x1f'/ }//$'\x1e'/ }:^nums}"
+  _pick_lines=("${(@ps:\x1e:)out}"); _pick_lines[-1]=()
+}
+
+# The lines matching a query, best first, as numbers in reply: lines with the
+# query as one piece come first (where it starts earliest first, then in
+# order), then lines with its letters in order. Uses pick's _pick_lines
+# ("text<US>number") and works on the whole list at once, with zsh's own
+# filters instead of a loop over the lines, so 10,000 lines stay quick. Typing
+# another letter can only narrow the list, so then just the last matches
+# (_pick_pool, for the query _pick_poolq) are searched.
+_pick_filter() {   # _pick_filter <query>
+  setopt local_options extended_glob
+  local query=$1 flags="(#i)" q pat out
+  local -a found strong weak before nums keys
+  if [[ -z $query ]]; then
+    reply=(); (( ${#_pick_lines} )) && reply=({1..${#_pick_lines}})
+    _pick_pool=() _pick_poolq=""
+    return
+  fi
+  [[ $query == *[[:upper:]]* ]] && flags=""        # smart case
+  if [[ -z $_pick_poolq || $query != ${(b)_pick_poolq}* ]]; then _pick_pool=("${_pick_lines[@]}"); fi
+  q=${(b)query}
+  pat="*${(j:*:)${(@b)${(s::)query}}}*"
+  # Each pattern ends in <US><digits>, so it can only match in the text part
+  found=(${(M)_pick_pool:#${~flags}${~pat}$'\x1f'<->})   # letters in order (lines stay in order)
+  _pick_pool=("${found[@]}") _pick_poolq=$query
+  strong=(${(M)found:#${~flags}*${~q}*$'\x1f'<->})       # the query as one piece
+  (( ${#strong} < ${#found} )) && weak=(${found:#${~flags}*${~q}*$'\x1f'<->})
+  # Sort key for the strong ones: where the query starts (the length of the
+  # text before it, from (#m)'s MATCH), then the line number, both padded
+  before=("${(@)strong%%${~flags}${~q}*}")
+  before=("${(@)before/(#m)*/${(l:6::0:)#MATCH}}")
+  nums=("${(@)strong##*$'\x1f'}")
+  printf -v out '%s%s\x1e' "${(@)before:^nums}"
+  keys=("${(@ps:\x1e:)out}"); keys=(${keys:#})
+  reply=(${${(o)keys}#??????} ${weak##*$'\x1f'})
+  reply=(${reply##0#})   # drop the padding zeros
 }
 
 # Fit text to a width: cut with … when too long, pad with spaces if asked
@@ -1338,38 +1386,48 @@ typeset -g _emily_default_path="$_DOTFILES_DIR/emily:${XDG_DATA_HOME:-$HOME/.loc
 _emily_dirs() { reply=(${(s.:.)${EMILY_PATH:-$_emily_default_path}}); }   # default whenever unset
 
 # Parse every cheat file into _em_* arrays (one entry per cheat)
+#
+# The result is kept for the session: it's only read again when a cheat file
+# is added, removed or changed (the list of files with their times and sizes),
+# so Ctrl-G opens straight away after the first time.
 _emily_load() {
   typeset -ga _em_desc _em_cmd _em_tags _em_group
   typeset -gA _em_def _em_gtags _em_gext
-  _em_desc=() _em_cmd=() _em_tags=() _em_group=() _em_def=() _em_gtags=() _em_gext=()
-  local dir file line desc cmd tags def name   # (declared once: re-declaring prints)
+  typeset -g _em_stamp
+  local dir file line desc cmd tags def name stamp   # (declared once: re-declaring prints)
+  local -a files times sizes
   local -i gid=0 incont=0
-  _emily_dirs; for dir in $reply; do
-    for file in $dir/*.cheat(N); do
-      (( gid++ )); tags="" desc="" cmd="" incont=0
-      _em_gtags[$gid]=""
-      while IFS= read -r line || [[ -n $line ]]; do
-        if (( incont )); then                      # continuation of a multi-line command
-          cmd+=$'\n'"$line"
-          [[ $line == *\\ ]] || incont=0
-          continue
-        fi
-        case $line in
-          '%'*) _emily_flush; (( gid++ )); tags=${${line#%}## }; _em_gtags[$gid]=$tags ;;
-          '#'*) _emily_flush; desc=${${line#\#}## } ;;
-          ';'*|'```'*) ;;
-          '$'*) _emily_flush
-                def=${${line#\$}## }
-                name=${def%%:*}; name=${name// /}
-                _em_def[$gid:$name]=${${def#*:}## } ;;
-          '@'*) _em_gext[$gid]=${${line#@}## } ;;
-          '')   _emily_flush ;;
-          *)    if [[ -n $cmd ]]; then cmd+=$'\n'"$line"; else cmd=$line; fi
-                [[ $line == *\\ ]] && incont=1 ;;
-        esac
-      done < "$file"
-      _emily_flush
+  _emily_dirs; for dir in $reply; do files+=($dir/*.cheat(N)); done
+  if (( ${#files} )); then zstat -N -A times +mtime -- $files; zstat -N -A sizes +size -- $files; fi
+  stamp="${(j:/:)files} ${times} ${sizes}"
+  [[ $stamp == "$_em_stamp" ]] && return 0
+  _em_stamp=$stamp
+  _em_desc=() _em_cmd=() _em_tags=() _em_group=() _em_def=() _em_gtags=() _em_gext=()
+  for file in $files; do
+    (( gid++ )); tags="" desc="" cmd="" incont=0
+    _em_gtags[$gid]=""
+    # The whole file in one read; "${(@f)...}" keeps the blank lines
+    for line in "${(@f)$(<$file)}"; do
+      if (( incont )); then                      # continuation of a multi-line command
+        cmd+=$'\n'"$line"
+        [[ $line == *\\ ]] || incont=0
+        continue
+      fi
+      case $line in
+        '%'*) _emily_flush; (( gid++ )); tags=${${line#%}## }; _em_gtags[$gid]=$tags ;;
+        '#'*) _emily_flush; desc=${${line#\#}## } ;;
+        ';'*|'```'*) ;;
+        '$'*) _emily_flush
+              def=${${line#\$}## }
+              name=${def%%:*}; name=${name// /}
+              _em_def[$gid:$name]=${${def#*:}## } ;;
+        '@'*) _em_gext[$gid]=${${line#@}## } ;;
+        '')   _emily_flush ;;
+        *)    if [[ -n $cmd ]]; then cmd+=$'\n'"$line"; else cmd=$line; fi
+              [[ $line == *\\ ]] && incont=1 ;;
+      esac
     done
+    _emily_flush
   done
 }
 
@@ -1559,21 +1617,23 @@ bindkey '^G' _emily_widget
 # Alt keys need Terminal's "Use Option as Meta key", which the dotfiles
 # profiles turn on. Esc then the key (one after the other) works either way.
 
-# Most recent first, each command once; multi-line commands show on one line
+# Most recent first, each command once; multi-line commands show on one line.
+# zsh lists $history newest first, and (u) keeps the first of each command, so
+# the list is made in one go instead of a loop (150 ms -> 20 ms for 50,000).
+# Each line is "command<tab>number", the number being its place in cmds.
 _keys_history() {
-  local -a items
-  local -A seen
-  local n cmd
-  for n in ${(Onk)history}; do
-    cmd=${history[$n]}
-    (( ${+seen[$cmd]} )) && continue
-    seen[$cmd]=1
-    items+=("${${cmd//$'\n'/ ↵ }//$'\t'/ }"$'\t'$n)
-    (( ${#items} >= 10000 )) && break
-  done
+  local -a cmds items nums
+  local n out
+  cmds=("${(@u)${(@v)history}}")
+  cmds=("${(@)cmds[1,10000]}")
+  if (( ${#cmds} )); then
+    nums=({1..${#cmds}})
+    printf -v out '%s\t%s\x1e' "${(@)${(@)${(@)${(@)cmds//$'\n'/ ↵ }//$'\t'/ }//$'\x1e'/ }:^nums}"
+    items=("${(@ps:\x1e:)out}"); items[-1]=()
+  fi
   zle -I
   n=$(pick --columns 1 --style shell --prompt "history> " --query "$BUFFER" -- "${items[@]}") || { zle reset-prompt; return 0; }
-  BUFFER=${history[${n##*$'\t'}]}
+  BUFFER=${cmds[${n##*$'\t'}]}
   CURSOR=${#BUFFER}
   zle reset-prompt
 }
@@ -1588,11 +1648,13 @@ _keys_insert() {
 }
 
 # Files and folders below here: git's list in a repository (fast, and it skips
-# what's ignored), otherwise four levels deep without hidden ones
+# what's ignored), otherwise four levels deep without hidden ones. Outside a
+# repository git ls-files fails, which is the test (no separate git rev-parse).
 _keys_files() {
   local -a found picked
-  if command git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    found=("${(@f)$(command git ls-files --cached --others --exclude-standard 2>/dev/null)}")
+  local list
+  if list=$(command git ls-files --cached --others --exclude-standard 2>/dev/null); then
+    found=("${(@f)list}")
   else
     found=("${(@f)$(command find . -mindepth 1 -maxdepth 4 -not -path '*/.*' 2>/dev/null | command head -n 20000)}")
     found=("${(@)found#./}")
@@ -1621,8 +1683,9 @@ _keys_z() {
 _keys_git() {
   local -a entries items picked
   local -i i
-  command git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { zle -M "not in a git repository"; return 0; }
-  entries=("${(@0)$(command git status --porcelain=v1 -z 2>/dev/null)}")
+  local list
+  list=$(command git status --porcelain=v1 -z 2>/dev/null) || { zle -M "not in a git repository"; return 0; }
+  entries=("${(@0)list}")
   for (( i = 1; i <= ${#entries}; i++ )); do
     [[ -n ${entries[i]} ]] || continue
     items+=("${entries[i][1,2]}"$'\t'"${entries[i][4,-1]}")

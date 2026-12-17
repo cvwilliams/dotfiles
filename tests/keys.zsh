@@ -62,6 +62,15 @@ command rm -f $OUT
 in_shell $'print -s "print -r -- from-history"\r' $'\x12' 'fromhist' $'\r' " > $OUT"$'\r'
 expect "ctrl-r puts the picked command on the line" from-history "$(result)"
 
+# Ctrl-R: the newest of several matches comes first, and a repeat counts as new
+command rm -f $OUT
+in_shell $'print -s "print -r -- old-pick"; print -s "print -r -- new-pick"; print -s "print -r -- old-pick"\r' \
+  $'\x12' 'pick' $'\r' " > $OUT"$'\r'
+expect "ctrl-r lists the newest first" old-pick "$(result)"
+command rm -f $OUT
+in_shell $'print -s "print -r -- one-pick"; print -s "print -r -- two-pick"\r' $'\x12' 'pick' $'\r' " > $OUT"$'\r'
+expect "ctrl-r lists the newest first (2)" two-pick "$(result)"
+
 # Ctrl-T: the picked path goes in at the cursor, quoted
 D=~/keys-files; command rm -rf $D; mkdir -p "$D/sub dir"; : > "$D/sub dir/target.txt"; : > $D/other.txt
 command rm -f $OUT
