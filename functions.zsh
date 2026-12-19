@@ -2054,6 +2054,42 @@ _dotfiles_macos_differs() {
   REPLY=$checked
 }
 
+# Settings in an old file install.sh kept that nothing loads now -> reply,
+# shortened so a secret isn't printed (just "export TOKEN=…"). Shell files:
+# lines (not blank, not comments, not ones loading a .local file) that the
+# .local file doesn't have. Git: settings the git config in use doesn't have
+# (the repo's gitconfig and ~/.gitconfig.local, with their includes). Other
+# files can't be checked, so they give nothing.
+_dotfiles_unloaded() {   # _dotfiles_unloaded <backup file> <name, e.g. .zshrc>
+  setopt local_options extended_glob
+  local line l key value
+  local -a have entries
+  local -A local_lines
+  reply=()
+  case $2 in
+    .zshrc|.zprofile)
+      [[ -r ~/$2.local ]] && for line in "${(@f)$(<~/$2.local)}"; do local_lines[$line]=1; done
+      for line in "${(@f)$(<$1)}"; do
+        [[ $line == [[:space:]]#(\#*|) ]] && continue
+        [[ $line == *(source|.)[[:space:]]*.local* ]] && continue
+        (( ${+local_lines[$line]} )) && continue
+        l=${line##[[:space:]]#}
+        [[ $l == *=* ]] && l="${l%%=*}=…"
+        (( ${#l} > 30 )) && l="${l[1,29]}…"
+        reply+=("$l")
+      done ;;
+    .gitconfig)
+      entries=("${(@0)$(git config --file $1 --list -z 2>/dev/null)}")
+      for line in $entries; do
+        key=${line%%$'\n'*}
+        if [[ $line == *$'\n'* ]]; then value=${line#*$'\n'}; else value=true; fi
+        [[ $key == (include.path|includeif.*.path) && $value == *.gitconfig.local ]] && continue
+        have=("${(@f)$(git config --global --includes --get-all $key 2>/dev/null)}")
+        (( ${have[(Ie)$value]} )) || reply+=($key)
+      done ;;
+  esac
+}
+
 _dotfiles_doctor() {
   setopt local_options extended_glob
   local repo=$_DOTFILES_DIR line short=${_DOTFILES_DIR/#$HOME/\~} key value
@@ -2141,9 +2177,22 @@ _dotfiles_doctor() {
       "fine if you changed them on purpose; run $short/macos.sh to set them back"
   fi
 
-  # Leftovers from install.sh
+  # Leftovers from install.sh: old shell and git files with settings that
+  # nothing loads any more get a note of their own, saying what's missing
+  local b name
+  local -a quiet_backups
   backups=(~/.*.backup-[0-9]##-[0-9]##(N))
-  (( ${#backups} )) && _dotfiles_line note "install.sh kept ${#backups} old file${${backups[2]:+s}:-}: ${(j:, :)${(@)backups/#$HOME/~}}" \
+  for b in $backups; do
+    name=${${b:t}%.backup-*}
+    _dotfiles_unloaded $b $name
+    if (( ${#reply} )); then
+      _dotfiles_line note "${b/#$HOME/~} has ${#reply} setting${${reply[2]:+s}:-} nothing loads: ${(j:, :)${(@)reply[1,3]}}${reply[4]:+, ...}" \
+        "copy what you still want into ~/$name.local (it's loaded last), then delete the backup"
+    else
+      quiet_backups+=($b)
+    fi
+  done
+  (( ${#quiet_backups} )) && _dotfiles_line note "install.sh kept ${#quiet_backups} old file${${quiet_backups[2]:+s}:-}: ${(j:, :)${(@)quiet_backups/#$HOME/~}}" \
     "delete them once you're sure you don't need them"
 
   # The repo itself, and updates (from the last weekly check: no network here)

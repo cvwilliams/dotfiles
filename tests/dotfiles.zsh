@@ -104,7 +104,19 @@ has "doctor sees the profiles" "ok      Terminal has the $_theme[name] Dark and 
 
 touch ~/.zshrc.backup-20240101-120000
 has "doctor mentions install.sh's backups" "install.sh kept 1 old file: ~/.zshrc.backup-20240101-120000" "$(dotfiles doctor 2>&1)"
+# One with settings nothing loads gets a note of its own, with secrets cut short
+print -l '# mine' 'export SECRET_TOKEN=hunter2' 'alias gs="git status"' > ~/.zshrc.backup-20240101-120000
+out=$(dotfiles doctor 2>&1)
+has "doctor names backups nothing loads" "~/.zshrc.backup-20240101-120000 has 2 settings nothing loads: export SECRET_TOKEN=…, alias gs=…" "$out"
+[[ $out == *hunter2* ]] && fail "doctor shows a backup's secret" "$out"
+[[ -e ~/.zshrc.local ]] && command cp ~/.zshrc.local ~/zshrc.local.saved
+print 'export SECRET_TOKEN=hunter2\nalias gs="git status"' >> ~/.zshrc.local
+has "doctor is quiet once they're in the .local file" "install.sh kept 1 old file: ~/.zshrc.backup-20240101-120000" "$(dotfiles doctor 2>&1)"
+if [[ -e ~/zshrc.local.saved ]]; then command mv ~/zshrc.local.saved ~/.zshrc.local; else command rm ~/.zshrc.local; fi
 command rm ~/.zshrc.backup-20240101-120000
+print -l '[core]' '	autocrlf = input' > ~/.gitconfig.backup-20240101-120000
+has "doctor names git settings nothing loads" "~/.gitconfig.backup-20240101-120000 has 1 setting nothing loads: core.autocrlf" "$(dotfiles doctor 2>&1)"
+command rm ~/.gitconfig.backup-20240101-120000
 
 # --- update --------------------------------------------------------------------------------
 # A bare repo stands in for GitHub; "mine" is the dotfiles on this Mac, and
