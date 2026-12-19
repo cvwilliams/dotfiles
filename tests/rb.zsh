@@ -171,6 +171,54 @@ expect "stopped after the second commit" "Validate the email field" "$(git log -
 git rebase --continue >/dev/null 2>&1
 expect "continues" 5 "$(git rev-list --count main..)"
 
+# --- git rb fix: fold staged changes into one of the branch's commits ----------------------
+repo fix
+before=$(git rev-parse HEAD)
+print v3 > validate.js; git add validate.js
+rb q -- git rb fix
+has "fix header" "Fold your staged changes into a commit" "$screen"
+has "marks commits that changed the staged files" "✎ validate.js" "$screen"
+[[ $screen == *"▌ "*"wip"*"✎ validate.js"* ]] || fail "fix" "the newest commit that changed validate.js isn't chosen: $screen"
+has "says it folds in cleanly" "Folds in cleanly; the 2 commits after it are replayed" "$screen"
+has "quitting" "Nothing changed: your changes are still staged." "$screen"
+rb $DOWN q -- git rb fix
+has "predicts a clash" "Will stop straight away: your changes clash with this commit in validate.js" "$screen"
+rb $ENTER -- git rb fix
+has "fix done" '✔ Folded your staged changes into' "$screen"
+expect "folded into wip" v3 "$(git show HEAD~2:validate.js)"
+expect "the same commits" 'Add the login form
+Validate the email field
+wip
+debug prints
+Add tests for the form' "$(subjects)"
+[[ -z $(git status --porcelain) ]] || fail "fix" "left changes behind: $(git status --porcelain)"
+out=$(git rb undo 2>&1)
+has "undo after fix" "with your changes staged again" "$out"
+expect "undo: the commits as before" $before "$(git rev-parse HEAD)"
+expect "undo: the changes staged" "M  validate.js" "$(git status --porcelain)"
+
+# a clash: the conflict screen, and giving up stages the changes again
+rb $DOWN $ENTER a y -- git rb fix
+has "fix conflict screen" "Rebase paused at step 2 of" "$screen"
+has "giving up" "Your changes are staged again" "$screen"
+expect "given up: the commits as before" $before "$(git rev-parse HEAD)"
+expect "given up: the changes staged" "M  validate.js" "$(git status --porcelain)"
+git reset -q --hard
+
+# git rb fix -a <commit>: no list, no terminal needed
+print v4 > validate.js
+out=$(git rb fix -a HEAD~2 </dev/null 2>&1)
+has "fix -a <commit>" "Folded your staged changes into" "$out"
+expect "fix -a folded it in" v4 "$(git show HEAD~2:validate.js)"
+out=$(git rb fix </dev/null 2>&1)
+has "nothing to fold" "nothing to fold in: you have no changes" "$out"
+print v5 > validate.js
+out=$(git rb fix </dev/null 2>&1)
+has "nothing staged" "nothing staged: stage what to fold in (git add -p), or use git rb fix -a" "$out"
+out=$(git rb fix -a main </dev/null 2>&1)
+has "not the branch's own" "isn't one of login-form's own commits" "$out"
+git reset -q --hard
+
 # --- The default: git rebase -i opens the plan screen (sequence.editor) -----------------
 # A stand-in for git's own editor, which records what it was given
 print -r -- '#!/bin/sh

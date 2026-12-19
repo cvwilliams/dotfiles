@@ -4,6 +4,8 @@
 #   git rb            rebase this branch onto the latest main (fetches first)
 #   git rb <branch>   rebase onto another branch
 #   git rb -i         tidy this branch's own commits, with nothing new from main
+#   git rb fix        fold your staged changes into one of the branch's commits
+#                     (-a: all your changes; git rb fix <commit>: no list)
 #   git rb undo       put the branch back as it was before the last rebase
 #
 # It's also git's sequence.editor (gitconfig), so every `git rebase -i` opens
@@ -75,7 +77,7 @@ if [[ ${1-} == --write-todo ]]; then
 fi
 
 die() { print -r -- "git rb: $*" >&2; exit 1; }
-usage() { sed -n '2,7p' $self | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,9p' $self | sed 's/^# \{0,1\}//'; }
 
 # --- Colors: ANSI slots, so the theme decides the exact shades ---------------------
 if [[ -n ${NO_COLOR-} || ! -t 1 ]]; then
@@ -131,6 +133,14 @@ undo() {
   (( ${#log} > found )) || die "can't find where $branch was before its last rebase"
   local old=${log[found+1]%% *}
   git reset --quiet --keep $old || die "couldn't put $branch back (your changes would be overwritten)"
+  # After git rb fix, the commit before the rebase is its fixup!: take that
+  # back too, so the changes are staged again, as they were
+  if [[ ${log[found+1]#* } == 'commit (fixup): '* || ${log[found+1]#* } == 'commit: fixup! '* ]] \
+     && [[ $(git log -1 --format=%s $old) == 'fixup! '* ]]; then
+    git reset --quiet --soft 'HEAD^'
+    print -r -- "${GRN}✔${FG} ${B}$branch${NB} is back as it was before git rb fix, with your changes staged again${R}"
+    return
+  fi
   print -r -- "${GRN}✔${FG} ${B}$branch${NB} is back as it was before the rebase ${DIM}(${old[1,7]})${R}"
 }
 
@@ -473,9 +483,222 @@ conflict_screen() {
   return $result   # 0 finished, 1 still under way, 2 given up
 }
 
+# --- git rb fix: fold staged changes into one of the branch's commits ---------------------
+# A list of the branch's commits, newest first. The ones that changed the
+# files you've staged are marked (✎), and the newest of them is chosen to
+# start with. For the chosen commit it tries the fold in memory, as the plan
+# screen does, and says whether it will stop with a conflict. Enter commits
+# your staged changes as a fixup and folds them in with a normal rebase.
+typeset -a fx_ids fx_short fx_subj fx_when fx_touch fx_pushed
+typeset -A fx_cache
+fx_fixup="" fx_cur=1 fx_top=1
+
+# Try folding the staged changes into commit t (counted newest first):
+# t's tree, then the staged changes, then every later commit
+fx_predict() {   # fx_predict <t> -> REPLY: "" (no stop) or "<sha>|<files>"
+  local t=$1 i c out cur
+  if (( ${+fx_cache[$t]} )); then REPLY=${fx_cache[$t]}; return; fi
+  REPLY=""
+  cur=$(git rev-parse "${fx_ids[t]}^{tree}")
+  if out=$(git merge-tree --write-tree --name-only --merge-base=HEAD $cur $fx_fixup 2>/dev/null); then
+    cur=${out%%$'\n'*}
+    for (( i = t - 1; i >= 1; i-- )); do
+      c=${fx_ids[i]}
+      if out=$(git merge-tree --write-tree --name-only --merge-base="$c^" $cur $c 2>/dev/null); then
+        cur=${out%%$'\n'*}
+      else
+        REPLY="$c|${(j:, :)${(@u)${(f)${${out#*$'\n'}%%$'\n\n'*}}}}"; break
+      fi
+    done
+  else
+    REPLY="staged|${(j:, :)${(@u)${(f)${${out#*$'\n'}%%$'\n\n'*}}}}"
+  fi
+  fx_cache[$t]=$REPLY
+}
+
+fx_draw() {
+  local screen=$'\e[H' rule="${DIM}${(l:cols-2::─:)_e}${R}" hdr right w i line rt avail n
+  n=${#fx_staged}
+  hdr="${B}Fold your staged changes into a commit${NB}"
+  right="$n file${${n:#1}:+s} staged · $branch"
+  w=$(( cols - 2 - ${#${hdr//$'\e['[0-9;]#m}} - ${#right} )); (( w < 1 )) && w=1
+  screen+=" ${hdr}${(l:w:: :)_e}${DIM}${right}${R}"$'\e[K\n'" ${rule}"$'\e[K\n'
+
+  avail=$(( rows - 9 )); (( avail < 3 )) && avail=3
+  (( fx_cur < fx_top )) && fx_top=$fx_cur
+  (( fx_cur >= fx_top + avail )) && fx_top=$(( fx_cur - avail + 1 ))
+  for (( i = fx_top; i < fx_top + avail; i++ )); do
+    if (( i > ${#fx_ids} )); then screen+=$'\e[K\n'; continue; fi
+    line="${DIM}${fx_short[i]}${FG}  ${fx_subj[i]}"
+    rt=""
+    [[ -n ${fx_touch[i]} ]] && rt+="${CYN}✎ ${fx_touch[i]}${FG}  "
+    (( ${fx_pushed[i]} )) && rt+="${DIM}pushed${FG}  "
+    rt+="${DIM}${fx_when[i]}"
+    fit "$rt" 40; rt=$REPLY
+    local rw=${#${rt//$'\e['[0-9;]#m}}
+    fit "$line" $(( cols - 8 - rw )); line=$REPLY
+    w=$(( cols - 6 - ${#${line//$'\e['[0-9;]#m}} - rw )); (( w < 1 )) && w=1
+    if (( i == fx_cur )); then
+      screen+="${BAR} ${B}▌${NB} ${line}${R}${BAR}${(l:w:: :)_e}${rt}${R}${BAR}"$'\e[K'"${R}"$'\n'
+    else
+      screen+="   ${line}${R}${(l:w:: :)_e}${rt}${R}"$'\e[K\n'
+    fi
+  done
+  screen+=" ${rule}"$'\e[K\n'
+
+  # what's staged, and what folding it into this commit will do
+  fit " ${DIM}Staged:${FG}  $fx_stat" $(( cols - 1 )); screen+="${REPLY}${R}"$'\e[K\n'
+  fx_predict $fx_cur
+  local later=$(( fx_cur - 1 ))
+  if [[ -z $REPLY ]]; then
+    line=" ${GRN}✔${FG} Folds in cleanly"
+    (( later == 1 )) && line+="; the 1 commit after it is replayed"
+    (( later > 1 )) && line+="; the $later commits after it are replayed"
+  elif [[ ${REPLY%%|*} == staged ]]; then
+    line=" ${YEL}⚠${FG} Will stop straight away: your changes clash with this commit in ${REPLY#*|}"
+  else
+    local at=${REPLY%%|*} k
+    for (( k = 1; k <= ${#fx_ids}; k++ )); do [[ ${fx_ids[k]} == $at ]] && break; done
+    line=" ${YEL}⚠${FG} Will stop at ${fx_short[k]} \"${fx_subj[k]}\", with a conflict in ${REPLY#*|}"
+  fi
+  fit "$line" $(( cols - 1 )); screen+="${REPLY}${R}"$'\e[K\n'
+  line=""
+  (( ${fx_pushed[fx_cur]} )) && line=" ${DIM}Already pushed: the done screen offers to push again (safely)"
+  fit "$line" $(( cols - 1 )); screen+="${REPLY}${R}"$'\e[K\n'" ${rule}"$'\e[K\n'
+
+  fit " ${B}↑↓${NB} ${DIM}choose${FG}  ${B}⏎${NB} ${DIM}fold in${FG}  ${B}q${NB} ${DIM}quit" $(( cols - 1 ))
+  screen+="${REPLY}${R}"$'\e[K\e[J'
+  print -rn -u $tty -- "$screen"
+}
+
+# Commit the staged changes as a fixup of commit t and fold them in
+fx_run() {   # fx_run <t> -> 0 done, 1 still under way, 2 given up
+  local t=$1 target fixup i run rc
+  target=${fx_ids[t]}
+  git commit --quiet --fixup=$target || die "couldn't commit your staged changes"
+  fixup=$(git rev-parse HEAD)
+  run=$(mktemp -d "${TMPDIR:-/tmp}/git-rb.XXXXXX") || die "can't make a temporary folder"
+  {
+    print -r -- "keep $target -"
+    print -r -- "fold $fixup -"
+    for (( i = t - 1; i >= 1; i-- )); do print -r -- "keep ${fx_ids[i]} -"; done
+  } > $run/plan
+  GIT_SEQUENCE_EDITOR="${(q)self} --write-todo ${(q)run}/plan" \
+    git -c advice.mergeConflict=false rebase -i --quiet --onto "$target^" "$target^"
+  rc=0
+  if in_rebase; then
+    if [[ -n $(git diff --name-only --diff-filter=U) && -t 0 && -t 1 ]]; then
+      c_quiet=1; conflict_screen; rc=$?
+    else
+      print; paused; rc=1
+    fi
+  fi
+  command rm -rf $run
+  if (( rc == 2 )) && [[ $(git rev-parse HEAD) == $fixup ]]; then
+    git reset --quiet --soft 'HEAD^'   # the fixup commit goes, its changes staged again
+    print -r -- "  ${DIM}Your changes are staged again${R}"
+  fi
+  if (( rc == 0 )); then
+    print -r -- "${GRN}✔${FG} ${B}Folded your staged changes into ${fx_short[t]}${NB} \"${fx_subj[t]}\"${R}"
+    print -r -- "  ${DIM}git rb undo puts them back, staged${R}"
+    local upstream; upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)
+    if (( ${fx_pushed[t]} )) && [[ -n $upstream && -t 0 ]]; then
+      print -r -- "  ${B}p${NB}  push   ${DIM}update ${upstream%%/*}, refusing if someone else pushed since${R}"
+      print -r -- "  ${B}q${NB}  quit"
+      local key; read -rsk1 key </dev/tty
+      [[ $key == p ]] && git push --force-with-lease
+    fi
+  fi
+  return $rc
+}
+
+fix_main() {
+  in_rebase && die "a rebase is under way; finish it first (git rb shows where it's at)"
+  if (( fix_all )); then git add -u || die "couldn't stage your changes"; fi
+  if git diff --cached --quiet; then
+    if git diff --quiet; then die "nothing to fold in: you have no changes"; fi
+    die "nothing staged: stage what to fold in (git add -p), or use git rb fix -a for all your changes"
+  fi
+  fx_staged=(${(f)"$(git diff --cached --name-only)"})
+  local tree h s w p a d f i
+  tree=$(git write-tree) || die "couldn't read what's staged"
+  fx_fixup=$(git commit-tree $tree -p HEAD -m 'git rb fix') || die "couldn't read what's staged"
+  fx_stat=""
+  while IFS=$'\t' read -r a d f; do
+    if [[ $a == - ]]; then fx_stat+="$f ${DIM}(binary)${FG}   "
+    else fx_stat+="$f ${GRN}+$a${FG} ${RED}−$d${FG}   "; fi
+  done < <(git diff --cached --numstat)
+
+  local upstream; upstream=$(git rev-parse --verify --quiet '@{u}' 2>/dev/null)
+  while IFS=$'\x1f' read -r h s w p; do
+    [[ $p == *' '* ]] && die "$branch has merge commits since $label, which git rb fix doesn't replay"
+    fx_ids+=$h fx_short+=${h[1,7]} fx_subj+=$s fx_when+=$w
+    fx_touch+="${(j:, :)${(f)$(git diff-tree --no-commit-id --name-only -r $h -- $fx_staged)}}"
+    if [[ -n $upstream ]] && git merge-base --is-ancestor $h $upstream; then fx_pushed+=1; else fx_pushed+=0; fi
+  done < <(git log --format='%H%x1f%s%x1f%ar%x1f%P' $base..HEAD)
+  (( ${#fx_ids} )) || die "$branch has no commits of its own to fold into (none since $label)"
+
+  # git rb fix <commit>: no list
+  if [[ -n $fix_to ]]; then
+    h=$(git rev-parse --verify --quiet "$fix_to^{commit}") || die "no commit called $fix_to"
+    for (( i = 1; i <= ${#fx_ids}; i++ )); do [[ ${fx_ids[i]} == $h ]] && { fx_run $i; return; }; done
+    die "$fix_to isn't one of $branch's own commits (since $label)"
+  fi
+
+  # the newest commit that changed a staged file
+  fx_cur=1
+  for (( i = 1; i <= ${#fx_ids}; i++ )); do [[ -n ${fx_touch[i]} ]] && { fx_cur=$i; break; }; done
+
+  [[ -t 0 && -t 1 ]] || die "needs a terminal to choose the commit (or name it: git rb fix <commit>)"
+  exec {tty}<>/dev/tty || die "can't open the terminal"
+  stty_saved=$(stty -g <&$tty)
+  local key k2 k3 go=0
+  {
+    stty -echo -icanon -icrnl -isig min 1 time 0 <&$tty
+    print -n -u $tty $'\e[?1049h\e[?25l\e[H\e[2J'
+    trap 'size; fx_draw' WINCH
+    size
+    while :; do
+      fx_draw
+      read -rsk1 -u $tty key || break
+      case $key in
+        $'\r') go=1; break ;;
+        q|$'\x03'|$'\x07') break ;;
+        $'\x10') (( fx_cur > 1 )) && (( fx_cur-- )) ;;
+        $'\x0e') (( fx_cur < ${#fx_ids} )) && (( fx_cur++ )) ;;
+        $'\e')
+          k2="" k3=""
+          read -rsk1 -t 0.03 -u $tty k2
+          [[ -z $k2 ]] && break
+          read -rsk1 -t 0.03 -u $tty k3
+          case $k3 in
+            A) (( fx_cur > 1 )) && (( fx_cur-- )) ;;
+            B) (( fx_cur < ${#fx_ids} )) && (( fx_cur++ )) ;;
+          esac ;;
+      esac
+    done
+  } always {
+    trap - WINCH
+    print -n -u $tty $'\e[?25h\e[?1049l'
+    stty "$stty_saved" <&$tty
+  }
+  (( go )) || { print -r -- "Nothing changed: your changes are still staged."; return 0; }
+  fx_run $fx_cur
+}
+
 # --- Arguments --------------------------------------------------------------------------
-tidy=0 target="" mode=plan midway=0 todo=""
+tidy=0 target="" mode=plan midway=0 todo="" fix_all=0 fix_to=""
 case ${1-} in
+  fix)
+    mode=fix tidy=1; shift
+    while (( $# )); do
+      case $1 in
+        -a|--all) fix_all=1 ;;
+        -*) usage >&2; exit 2 ;;
+        *) fix_to=$1 ;;
+      esac
+      shift
+    done ;;
   -h|--help) usage; exit 0 ;;
   --edit) mode=edit todo=${2:?git rb --edit <to-do list>} ;;
   undo) undo; exit ;;
@@ -530,7 +753,8 @@ if [[ $mode == edit ]]; then
   fi
 fi
 
-if [[ $mode == plan ]]; then
+if [[ $mode == plan || $mode == fix ]]; then
+[[ $mode == fix ]] && in_rebase && die "a rebase is under way; finish it first (git rb shows where it's at)"
 if in_rebase; then
   # stopped with conflicts, in a terminal: the conflict screen
   if [[ -d $gitdir/rebase-merge && -n $(git diff --name-only --diff-filter=U) && -t 0 && -t 1 ]]; then
@@ -555,13 +779,14 @@ if [[ $branch == "$default" ]] && (( ! tidy )) && [[ $target == (origin/|)$defau
   die "you're on $default itself; to update it: git pull (or git rb -i to tidy its commits)"
 fi
 
-[[ -t 0 && -t 1 ]] || die "needs a terminal"
+[[ $mode == fix ]] || [[ -t 0 && -t 1 ]] || die "needs a terminal"
 
 base=$(git merge-base "$target" HEAD) || die "$branch and $target have no history in common"
 onto=$(git rev-parse "$target^{commit}")
 (( tidy )) && onto=$base
 new=$(git rev-list --count $base..$onto)
 label=${target#origin/}
+if [[ $mode == fix ]]; then fix_main; exit $(( $? == 2 ? 0 : $? )); fi
 
 # --- The commits ------------------------------------------------------------------------
 while IFS=$'\x1f' read -r h s t w p; do

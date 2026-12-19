@@ -72,7 +72,7 @@ zstyle ':completion:*:*:git:*' user-commands \
   'recent:your branches, most recently used first'
 _git-rb() {
   _alternative \
-    'words:action:((undo\:"put the branch back as it was before the last rebase" -i\:"tidy this branch'"'"'s own commits"))' \
+    'words:action:((fix\:"fold your staged changes into one of the branch'"'"'s commits" undo\:"put the branch back as it was before the last rebase" -i\:"tidy this branch'"'"'s own commits"))' \
     'branches:branch:__git_branch_names'
 }
 

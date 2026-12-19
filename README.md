@@ -456,8 +456,14 @@ eject things show what they'll do and ask first (`-y` skips the question), and
   starts a normal `git rebase -i` with that plan, then offers to undo or push.
   - `git rb` rebases onto the latest `main` (it fetches first), `git rb <branch>`
     onto another branch, and `git rb -i` only tidies your own commits
+  - `git rb fix` folds your staged changes into one of the branch's commits,
+    with no editor: it lists the commits newest first, marks the ones that
+    changed the files you've staged (`✎`) and starts on the newest of them,
+    and says before you choose whether the fold will stop with a conflict.
+    `-a` folds in all your changes; `git rb fix <commit>` skips the list
   - `git rb undo` puts the branch back as it was before its last rebase, and
-    won't if the branch has changed since
+    won't if the branch has changed since. After `git rb fix`, your changes
+    are staged again
   - When a rebase stops on a conflict, it opens the conflict screen: the
     steps done and to come, each conflicted file and how many conflicts it has
     left, and the first one side by side (main's version and this commit's,
@@ -666,7 +672,7 @@ progress, repo-relative folders, signal names, shell level, notifications, and
 the transient prompt in a real interactive shell), a mistyped command is offered its fix in plain words and never an internal `_` function, `git cleanup` removes normally merged
 and squash-merged branches but keeps unmerged ones, `git rb` follows a plan of
 folds, drops, rewords, moves and stops (keeping stacked branches with their
-commits), predicts conflicts, settles them on the conflict screen (taking
+commits), folds staged changes into an earlier commit (`git rb fix`), predicts conflicts, settles them on the conflict screen (taking
 a side, fixing in the editor, skipping, giving up), and undoes, and plain
 `git rebase -i` opens it (or git's own editor, when it can't show the list), `pick` and `emily` choose
 and fill in commands correctly when keys are typed into a real terminal, every
