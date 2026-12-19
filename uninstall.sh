@@ -133,11 +133,11 @@ plan_local() {   # plan_local <name, e.g. .zshrc> <backup being put back>
           return 0
         fi
       elif grep -Fq "# --- From your own ~/$name, moved here by install.sh" "$local_file"; then
-        notes+=("~/$name.local still has a copy of your old ~/$name that you've changed since; once ~/$name is back, check nothing is set twice")
+        notes+=("The copy of your old ~/$name in ~/$name.local has changed since install.sh put it there, so it stays; once ~/$name is back, check nothing is set twice")
       fi
       # (if, not &&: a false last test would stop the script, which runs with set -e)
       if grep -Eqv '^[[:space:]]*(#.*)?$' <<<"${rest:-$(cat "$local_file")}" && ! loads "$backup" "$name.local"; then
-        notes+=("~/$name.local has settings of yours that the old ~/$name doesn't load; to keep them, add to ~/$name: source ~/$name.local")
+        notes+=("Your own settings in ~/$name.local aren't loaded by the old ~/$name; to keep them, add to ~/$name: source ~/$name.local")
       fi
       ;;
     .gitconfig)

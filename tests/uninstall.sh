@@ -73,7 +73,7 @@ for f in .zsh_history .zshrc.local .local/share/emily/mine.cheat; do
 done
 # ~/.gitconfig.local only held the name and email install.sh copied from the
 # old ~/.gitconfig, which is back, so it's gone and git still has them
-[[ -e "$U/.gitconfig.local" ]] && fail "copies" "~/.gitconfig.local only held copies, but is still there"
+[[ -e "$U/.gitconfig.local" ]] && fail "copies" ".gitconfig.local only held copies, but is still there"
 [[ "$(HOME="$U" git config user.name)" == "Test Person" ]] || fail "old gitconfig" "git lost the name"
 [[ -x "$COPY/install.sh" ]] || fail "keeps the repo" "the repo was touched"
 # A new shell starts without the dotfiles

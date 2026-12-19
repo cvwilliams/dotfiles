@@ -72,24 +72,25 @@ expect "the repo's own setting wins" "vim" "$(g core.editor)"
 expect "the repo's settings still load" "main" "$(g init.defaultBranch)"
 expect "an includeIf still works" "work-include@corp.example" "$(cd "$H/work/repo" && git init -q && HOME="$H" git config user.email)"
 [[ "$(git config --file "$H/.gitconfig.local" --get-all include.path 2>/dev/null)" == *gitconfig.local* ]] \
-  && fail "self include" "~/.gitconfig.local includes itself"
+  && fail "self include" "the .gitconfig.local includes itself"
 
 # --- shell: the old files' lines load, and a .local file doesn't load itself ------------
 # shellcheck disable=SC2016  # the $ is for the zsh inside, not this script
-expect "~/.zshrc's lines load" "yes carried" \
+expect "the old .zshrc's lines load" "yes carried" \
   "$(HOME="$H" ZDOTDIR="$H" zsh -i -c 'print -r -- $CARRIED_FROM_ZSHRC $(carried-alias)' 2>/dev/null)"
 # shellcheck disable=SC2016
-expect "~/.zprofile's lines load" "yes" \
+expect "the old .zprofile's lines load" "yes" \
   "$(HOME="$H" ZDOTDIR="$H" zsh -l -c 'print -r -- $CARRIED_FROM_ZPROFILE' 2>/dev/null)"
 has "the line loading ~/.zshrc.local is a comment" "# (install.sh: this file is now ~/.zshrc.local" "$(cat "$H/.zshrc.local")"
-expect "~/.zshrc.local is private" "-rw-------" "$(stat -f %Sp "$H/.zshrc.local")"
-[[ -n "$(ls "$H"/.zshrc.backup-* 2>/dev/null)" ]] || fail "backup" "the old ~/.zshrc wasn't kept"
+expect ".zshrc.local is private" "-rw-------" "$(stat -f %Sp "$H/.zshrc.local")"
+backups=("$H"/.zshrc.backup-*)
+[[ -e "${backups[0]}" ]] || fail "backup" "the old .zshrc wasn't kept"
 
 # --- Running again changes nothing ---------------------------------------------------
 out="$(HOME="$H" "$COPY/install.sh" 2>&1)"
 [[ "$out" == *moved* ]] && fail "re-run" "moved something again: $out"
 # shellcheck disable=SC2016
-expect "~/.zshrc's lines run once" 1 "$(HOME="$H" ZDOTDIR="$H" zsh -i -c 'print -r -- $LOADS' 2>/dev/null)"
+expect "the old .zshrc's lines run once" 1 "$(HOME="$H" ZDOTDIR="$H" zsh -i -c 'print -r -- $LOADS' 2>/dev/null)"
 
 # --- Uninstalling takes the copies out again, and keeps what you added -----------------
 printf 'export MINE=1\n' >> "$H/.zshrc.local"
@@ -101,12 +102,12 @@ has "-n shows the git tidy" "tidy    ~/.gitconfig.local (take out the 8 settings
 [[ "$out" == *"add     an include"* ]] && fail "include" "the old ~/.gitconfig includes ~/.gitconfig.local already: $out"
 has "-n deletes a .local file holding only the copy" "delete  ~/.zprofile.local (only had what install.sh moved there" "$out"
 HOME="$H" "$COPY/uninstall.sh" --yes >/dev/null 2>&1
-expect "~/.zshrc.local keeps only your own lines" "export MINE=1" "$(cat "$H/.zshrc.local")"
-[[ -e "$H/.zprofile.local" ]] && fail "uninstall" "~/.zprofile.local should be gone: $(cat "$H/.zprofile.local")"
+expect ".zshrc.local keeps only your own lines" "export MINE=1" "$(cat "$H/.zshrc.local")"
+[[ -e "$H/.zprofile.local" ]] && fail "uninstall" ".zprofile.local should be gone: $(cat "$H/.zprofile.local")"
 # shellcheck disable=SC2016
 expect "the old ~/.zshrc runs once, and loads your additions" "1 1" \
   "$(HOME="$H" ZDOTDIR="$H" zsh -i -c 'print -r -- $LOADS $MINE' 2>/dev/null)"
-expect "~/.gitconfig.local keeps only your own settings" "user.signingkey=NEWKEY" "$(git config --file "$H/.gitconfig.local" --list)"
+expect ".gitconfig.local keeps only your own settings" "user.signingkey=NEWKEY" "$(git config --file "$H/.gitconfig.local" --list)"
 g() { HOME="$H" git config --global --includes "$@"; }
 expect "the old ~/.gitconfig is back" "Work Person" "$(g user.name)"
 expect "settings aren't doubled" $'https://github.com/\ngh:' "$(g --get-all url.git@github.com:.insteadof)"
@@ -132,7 +133,7 @@ expect "appended after what was there" $'export ALREADY=1\n\n'"# --- From your o
 # ~/.zshrc.local, it says how to keep the lines that were there before
 out="$(HOME="$H2" "$COPY/uninstall.sh" --yes 2>&1)"
 expect "uninstall leaves what was there" "export ALREADY=1" "$(cat "$H2/.zshrc.local")"
-has "says the old ~/.zshrc doesn't load it" "add to ~/.zshrc: source ~/.zshrc.local" "$out"
+has "says the old ~/.zshrc doesn't load it" "aren't loaded by the old ~/.zshrc; to keep them, add to ~/.zshrc: source ~/.zshrc.local" "$out"
 
 # --- An old ~/.gitconfig that doesn't include ~/.gitconfig.local gets an include ----------
 # (only when settings of yours are left in it)
@@ -154,6 +155,6 @@ HOME="$H3" "$COPY/install.sh" >/dev/null 2>&1
 sed -i '' 's/ls -l/ls -la/' "$H3/.zshrc.local"
 out="$(HOME="$H3" "$COPY/uninstall.sh" --yes 2>&1)"
 has "an edited copy stays" 'alias ll="ls -la"' "$(cat "$H3/.zshrc.local")"
-has "and gets a note" "still has a copy of your old ~/.zshrc that you've changed since" "$out"
+has "and gets a note" "has changed since install.sh put it there, so it stays" "$out"
 
 (( failures == 0 ))
