@@ -108,8 +108,10 @@ paused() {
   if (( ${#files} )); then
     print -r -- "  ${RED}✘${FG} conflicts in: ${(j:, :)files}"
     print -r -- "  ${DIM}Fix them, git add them, then: git rebase --continue${R}"
-  else
+  elif [[ -f $gitdir/rebase-merge/amend ]]; then   # git's mark for an edit stop
     print -r -- "  ${MAG}stop${FG} here, as planned: change what you want (git commit --amend), then: git rebase --continue"
+  else
+    print -r -- "  ${GRN}✔${FG} conflicts resolved: git rebase --continue (or git rb, then c)"
   fi
   print -r -- "  ${DIM}To give up and go back to how it was: git rebase --abort${R}"
 }
@@ -130,6 +132,345 @@ undo() {
   local old=${log[found+1]%% *}
   git reset --quiet --keep $old || die "couldn't put $branch back (your changes would be overwritten)"
   print -r -- "${GRN}✔${FG} ${B}$branch${NB} is back as it was before the rebase ${DIM}(${old[1,7]})${R}"
+}
+
+# --- Drawing helpers ------------------------------------------------------------------------------
+# Cut a string with escapes to n visible columns
+fit() {   # fit <text> <n> -> REPLY
+  local s=$1 n=$2 out="" c
+  local -i w=0
+  while [[ -n $s ]] && (( w < n )); do
+    if [[ $s == $'\e['* ]]; then
+      c=${(M)s#$'\e['[0-9;]#[a-zA-Z]}; out+=$c; s=${s#$c}
+    else
+      out+=${s[1]}; s=${s[2,-1]}; (( w++ ))
+    fi
+  done
+  [[ -n $s ]] && (( w >= n )) && out=${out[1,-2]}…
+  REPLY=$out
+}
+
+cur=1 top=1 status_msg=""
+cols=80 rows=24
+size() {
+  local s; s=$(stty size <&$tty 2>/dev/null) && rows=${s% *} cols=${s#* }
+  (( rows > 0 )) || rows=${LINES:-24}; (( cols > 0 )) || cols=${COLUMNS:-80}
+  (( cols < 40 )) && cols=40; (( rows < 12 )) && rows=12
+}
+
+
+# --- The conflict screen ---------------------------------------------------------------
+# Shown while a rebase is stopped with conflicts: the steps so far and to come,
+# the files and how far each is resolved, what each side has in the first
+# conflict left, and keys to settle it. git add and git rebase --continue
+# happen for you, and it carries on to the next conflict, if there is one.
+typeset -a c_files c_marks c_steps
+typeset -A c_unmerged
+c_theirs="This commit" c_quiet=0 c_cur=1 c_ask="" c_note="" c_ours="" c_label="" c_base="" c_onto="" c_tidy=0 c_branch=""
+
+# Who's who: during a rebase, "ours" is what's built so far (main, if it's a
+# rebase onto main) and "theirs" is the commit being applied
+c_load_sides() {
+  local rb=$gitdir/rebase-merge orig lab
+  c_onto=$(<$rb/onto)
+  c_branch=${$(<$rb/head-name 2>/dev/null)#refs/heads/}
+  orig=$(<$rb/orig-head 2>/dev/null) || orig=$c_onto
+  c_base=$(git merge-base $c_onto $orig 2>/dev/null) || c_base=$c_onto
+  lab=$(git name-rev --name-only --no-undefined --refs='refs/heads/*' --refs='refs/remotes/*' $c_onto 2>/dev/null)
+  lab=${${lab#remotes/}#origin/}
+  [[ -z $lab || $lab == *[~^]* ]] && lab=${c_onto[1,7]}
+  c_label=$lab c_tidy=0
+  [[ $c_base == $c_onto ]] && c_tidy=1
+  if (( c_tidy )); then c_ours="Already there"; else c_ours="$lab's version"; fi
+}
+
+# The steps: done (✔), the one stopped on (●) and to come (○)
+c_load_steps() {
+  local rb=$gitdir/rebase-merge f line a h n=0 ndone=0 i
+  local -a acts hs subjects
+  for f in done git-rebase-todo; do
+    [[ -f $rb/$f ]] || continue
+    for line in "${(@f)$(<$rb/$f)}"; do
+      case $line in
+        (pick|p|fixup|f|squash|s|edit|e|reword|r)' '*)
+          a=${line%% *} line=${line#* }
+          [[ $line == -* ]] && line=${line#* }   # fixup -C <commit>
+          acts+=$a hs+=${line%% *}
+          [[ $f == done ]] && (( ndone++ )) ;;
+      esac
+    done
+  done
+  subjects=(${(f)"$(git log --no-walk=unsorted --format='%h  %s' $hs 2>/dev/null)"})
+  c_steps=()
+  for (( i = 1; i <= ${#hs}; i++ )); do
+    local s=${subjects[i]-${hs[i]}} extra=""
+    [[ ${acts[i]} == (fixup|f|squash|s) ]] && extra=" (folds into the one above)"
+    if (( i < ndone )); then c_steps+="${GRN}✔${FG} ${DIM}${s}${extra}"
+    elif (( i == ndone )); then c_steps+="${B}●${NB} ${DIM}${s%%  *}${FG}  ${B}${s#*  }${NB}${DIM}${extra}"
+    else c_steps+="${DIM}○ ${s}${extra}"; fi
+  done
+  c_step=$ndone c_total=${#hs}
+}
+
+# The files: every one that conflicted at this step, and where it's at.
+# Remembered in git's rebase folder, so a resolved file stays listed.
+c_load_files() {
+  local rb=$gitdir/rebase-merge store=$gitdir/rebase-merge/git-rb-files head f
+  head=$(git rev-parse --verify --quiet REBASE_HEAD 2>/dev/null)
+  local -a now seen
+  now=(${(f)"$(git diff --name-only --diff-filter=U)"})
+  if [[ -f $store && ${"$(<$store)"%%$'\n'*} == "$head" ]]; then
+    seen=(${(f)"$(<$store)"}); seen=(${seen[2,-1]})
+  else
+    # first look at this step: rerere may have settled some already
+    seen=(${(f)"$(git rerere status 2>/dev/null)"})
+  fi
+  seen=(${(u)seen} ${now})
+  seen=(${(u)seen})
+  print -rl -- $head $seen >| $store
+  c_files=($seen) c_unmerged=()
+  for f in $now; do c_unmerged[$f]=1; done
+  (( c_cur > ${#c_files} )) && c_cur=${#c_files}
+  (( c_cur < 1 )) && c_cur=1
+}
+
+# How many conflicts are left in a file (its <<<<<<< lines)
+c_left() {   # c_left <file> -> REPLY
+  REPLY=0
+  [[ -f $1 ]] && REPLY=$(command grep -c '^<<<<<<< ' -- $1 2>/dev/null)
+  REPLY=${REPLY:-0}
+}
+# Which sides still have the file (git's stages 2 and 3)
+c_sides() {   # c_sides <file> -> REPLY: "23", "2", "3" or ""
+  REPLY=""
+  local l
+  for l in ${(f)"$(git ls-files -u -- $1)"}; do
+    [[ $l == *' '2$'\t'* ]] && REPLY+=2
+    [[ $l == *' '3$'\t'* ]] && REPLY+=3
+  done
+}
+# Is a file settled: no longer unmerged, or fixed with no conflicts left
+c_settled() {   # c_settled <file>
+  (( ! ${+c_unmerged[$1]} )) && return 0
+  c_sides $1; [[ $REPLY == 23 ]] || return 1
+  c_left $1; (( REPLY == 0 ))
+}
+
+c_draw() {
+  local screen=$'\e[H' rule="${DIM}${(l:cols-2::─:)_e}${R}" hdr right w i f line st
+  hdr="${B}Rebase paused at step $c_step of $c_total${NB}"
+  if (( c_tidy )); then right="tidying $c_branch"; else right="$c_branch onto $c_label"; fi
+  w=$(( cols - 2 - ${#${hdr//$'\e['[0-9;]#m}} - ${#right} )); (( w < 1 )) && w=1
+  screen+=" ${hdr}${(l:w:: :)_e}${DIM}${right}${R}"$'\e[K\n'" ${rule}"$'\e[K\n'
+
+  # steps: up to 5, around the current one
+  local first=$(( c_step - 2 )) last
+  (( first < 1 )) && first=1
+  last=$(( first + 4 )); (( last > ${#c_steps} )) && last=${#c_steps}
+  (( last - first < 4 )) && { first=$(( last - 4 )); (( first < 1 )) && first=1; }
+  for (( i = first; i <= last; i++ )); do
+    fit "   ${c_steps[i]}" $(( cols - 1 )); screen+="${REPLY}${R}"$'\e[K\n'
+  done
+  screen+=" ${rule}"$'\e[K\n'
+
+  # files
+  local -i open=0
+  for (( i = 1; i <= ${#c_files}; i++ )); do
+    f=${c_files[i]}
+    if (( ! ${+c_unmerged[$f]} )); then st="${GRN}✔${FG} ${f}" right="${DIM}resolved"
+    else
+      c_sides $f
+      if [[ $REPLY != 23 ]]; then
+        st="${RED}✘${FG} ${f}" right="${RED}deleted on one side"; (( open++ ))
+      else
+        c_left $f
+        if (( REPLY == 0 )); then st="${GRN}✔${FG} ${f}" right="${DIM}fixed; added when you continue"
+        else st="${RED}✘${FG} ${f}" right="${RED}$REPLY conflict${${REPLY:#1}:+s} left"; (( open++ ))
+        fi
+      fi
+    fi
+    fit "$st" 40; line=$REPLY
+    w=$(( 44 - ${#${line//$'\e['[0-9;]#m}} )); (( w < 2 )) && w=2
+    line="${line}${(l:w:: :)_e}${right}"
+    fit "$line" $(( cols - 5 )); line=$REPLY
+    if (( i == c_cur )); then
+      w=$(( cols - 4 - ${#${line//$'\e['[0-9;]#m}} )); (( w < 0 )) && w=0
+      screen+="${BAR} ${B}▌${NB} ${line}${R}${BAR}${(l:w:: :)_e}${R}"$'\e[K\n'
+    else screen+="   ${line}${R}"$'\e[K\n'; fi
+  done
+  (( ${#c_files} )) || screen+="   ${DIM}No conflicted files${R}"$'\e[K\n'
+  screen+=" ${rule}"$'\e[K\n'
+
+  # the first conflict left in the current file, side by side
+  f=${c_files[c_cur]-}
+  local -a ours theirs
+  if [[ -n $f ]] && (( ${+c_unmerged[$f]} )); then
+    c_sides $f
+    if [[ $REPLY == 3 ]]; then ours=("${DIM}deleted it")
+    elif [[ $REPLY == 2 ]]; then theirs=("${DIM}deleted it")
+    elif [[ -f $f ]] && ! command grep -Iq . -- $f 2>/dev/null && [[ -s $f ]]; then
+      ours=("${DIM}a binary file: take one side with m or y")
+    else
+      local l part=""
+      for l in "${(@f)$(<$f)}"; do
+        case $l in
+          '<<<<<<< '*) [[ -z $part ]] && part=ours || break ;;
+          '||||||| '*) [[ $part == ours ]] && part=base ;;
+          '=======') [[ -n $part ]] && part=theirs ;;
+          '>>>>>>> '*) [[ -n $part ]] && break ;;
+          *) case $part in ours) ours+=$l ;; theirs) theirs+=$l ;; esac ;;
+        esac
+      done
+    fi
+  fi
+  local lw=$(( ${#c_ours} > 11 ? ${#c_ours} : 11 ))
+  if [[ -z $f ]] || (( ! ${+c_unmerged[$f]} )); then
+    screen+=" ${DIM}Nothing left to settle in ${f:-this step}${R}"$'\e[K\n'
+  elif (( ! ${#ours} && ! ${#theirs} )); then
+    screen+=" ${DIM}No conflict markers left: it's added when you continue${R}"$'\e[K\n'
+  else
+    (( ${#ours} )) || ours=("${DIM}(nothing)")
+    (( ${#theirs} )) || theirs=("${DIM}(nothing)")
+    for (( i = 1; i <= 3 && i <= ${#ours}; i++ )); do
+      if (( i == 1 )); then fit " ${B}${(r:lw:: :)c_ours}${NB}  ${ours[i]}" $(( cols - 1 ))
+      else fit " ${(r:lw:: :)_e}  ${ours[i]}" $(( cols - 1 )); fi
+      screen+="${REPLY}${R}"$'\e[K\n'
+    done
+    (( ${#ours} > 3 )) && screen+=" ${(r:lw:: :)_e}  ${DIM}… $(( ${#ours} - 3 )) more lines${R}"$'\e[K\n'
+    for (( i = 1; i <= 3 && i <= ${#theirs}; i++ )); do
+      if (( i == 1 )); then fit " ${B}${(r:lw:: :)c_theirs}${NB}  ${theirs[i]}" $(( cols - 1 ))
+      else fit " ${(r:lw:: :)_e}  ${theirs[i]}" $(( cols - 1 )); fi
+      screen+="${REPLY}${R}"$'\e[K\n'
+    done
+    (( ${#theirs} > 3 )) && screen+=" ${(r:lw:: :)_e}  ${DIM}… $(( ${#theirs} - 3 )) more lines${R}"$'\e[K\n'
+    if (( ! c_tidy )); then
+      local by; by=$(git log -1 --format=%s $c_base..$c_onto -- $f 2>/dev/null)
+      [[ -n $by ]] && { fit " ${DIM}$c_label changed it in \"$by\"" $(( cols - 1 )); screen+="${REPLY}${R}"$'\e[K\n'; }
+    fi
+  fi
+  screen+=" ${rule}"$'\e[K\n'
+
+  # keys, then continue (or a question, or a note)
+  local mine="take $c_label's"; (( c_tidy )) && mine="keep what's there"
+  local k="${B}⏎${NB} ${DIM}edit${FG}  ${B}m${NB} ${DIM}${mine}${FG}  ${B}y${NB} ${DIM}take this commit's${FG}  ${B}s${NB} ${DIM}skip commit${FG}  ${B}a${NB} ${DIM}give up${FG}  ${B}q${NB} ${DIM}quit"
+  fit " $k" $(( cols - 1 )); screen+="${REPLY}${R}"$'\e[K\n'
+  if [[ -n $c_ask ]]; then line=" ${YEL}${c_ask}"
+  elif [[ -n $c_note ]]; then line=" ${RED}${c_note}"
+  elif (( open == 0 )); then line=" ${B}c${NB} continue: ${GRN}everything's resolved"
+  else
+    local -a left=()
+    for f in $c_files; do c_settled $f || left+=$f; done
+    local verb=are; (( ${#left} == 1 )) && verb=is
+    line=" ${DIM}c continue, once ${(j:, :)left} $verb resolved"
+  fi
+  fit "$line" $(( cols - 1 )); screen+="${REPLY}${R}"$'\e[K\e[J'
+  print -rn -u $tty -- "$screen"
+}
+
+c_raw()  { stty -echo -icanon -icrnl -isig min 1 time 0 <&$tty; print -n -u $tty $'\e[?1049h\e[?25l\e[H\e[2J'; }
+c_cook() { print -n -u $tty $'\e[?25h\e[?1049l'; stty "$stty_saved" <&$tty; }
+
+# Take one side of the current file: its version, or its deletion
+c_take() {   # c_take <2|3>
+  local f=${c_files[c_cur]-} side=$1 how=--ours
+  [[ $side == 3 ]] && how=--theirs
+  [[ -n $f ]] || return
+  if (( ! ${+c_unmerged[$f]} )); then c_note="$f is resolved already"; return; fi
+  c_sides $f
+  if [[ $REPLY == *$side* ]]; then
+    git checkout --quiet $how -- $f 2>/dev/null && git add -- $f 2>/dev/null || c_note="Couldn't take that side of $f"
+  else
+    git rm --quiet -- $f >/dev/null 2>&1 || c_note="Couldn't remove $f"
+  fi
+}
+
+# Run git, keeping its words for when they're needed
+c_git() {   # c_git <args> -> REPLY (its output); its exit status
+  REPLY=$(GIT_EDITOR=true git -c advice.mergeConflict=false -c advice.resolveConflict=false "$@" 2>&1)
+}
+
+# The screen; returns 0 once the rebase has finished, 1 if it's still under way
+conflict_screen() {
+  exec {tty}<>/dev/tty || return 1
+  stty_saved=$(stty -g <&$tty)
+  local key f result=1 out=""
+  {
+    c_raw
+    trap 'size; c_draw' WINCH
+    size
+    c_load_sides
+    c_load_steps; c_load_files
+    while :; do
+      c_draw
+      read -rsk1 -u $tty key || break
+      if [[ -n $c_ask ]]; then
+        local ask=$c_ask; c_ask=""
+        [[ $key == y ]] || continue
+        if [[ $ask == Skip* ]]; then
+          c_git rebase --skip; out=$REPLY
+        else
+          c_git rebase --abort; out=$REPLY
+          in_rebase || { result=2; break; }
+          c_note="Couldn't give up the rebase: ${${(f)out}[1]-}"; continue
+        fi
+      else
+        c_note=""
+        case $key in
+          q|$'\x03'|$'\x07') break ;;
+          $'\e')
+            local k2="" k3=""
+            read -rsk1 -t 0.03 -u $tty k2
+            [[ -z $k2 ]] && break
+            read -rsk1 -t 0.03 -u $tty k3
+            case $k3 in A) (( c_cur > 1 )) && (( c_cur-- )) ;; B) (( c_cur < ${#c_files} )) && (( c_cur++ )) ;; esac
+            continue ;;
+          $'\x10') (( c_cur > 1 )) && (( c_cur-- )); continue ;;
+          $'\x0e') (( c_cur < ${#c_files} )) && (( c_cur++ )); continue ;;
+          $'\r')
+            f=${c_files[c_cur]-}
+            [[ -n $f && -f $f ]] || { c_note="There's no file to open: take a side with m or y"; continue; }
+            c_cook
+            local ed; ed=$(git var GIT_EDITOR)
+            if [[ ${${(z)ed}[1]:t} == (vim|nvim|vi) ]]; then eval "$ed" '+/^\<\<\<\<\<\<\<' '"$f"' </dev/tty >/dev/tty
+            else eval "$ed" '"$f"' </dev/tty >/dev/tty; fi
+            c_raw; c_load_files; continue ;;
+          m) c_take 2; c_load_files; continue ;;
+          y) c_take 3; c_load_files; continue ;;
+          s) c_ask="Skip this commit, leaving out its changes? y to skip, any other key to stay"; continue ;;
+          a) c_ask="Give up the rebase and put $c_branch back as it was? y to give up, any other key to stay"; continue ;;
+          c)
+            local -a left=()
+            for f in $c_files; do c_settled $f || left+=$f; done
+            if (( ${#left} )); then c_note="Still to resolve: ${(j:, :)left}"; continue; fi
+            for f in $c_files; do (( ${+c_unmerged[$f]} )) && git add -- $f; done
+            c_git rebase --continue; out=$REPLY ;;
+          *) continue ;;
+        esac
+      fi
+      # after continue or skip: finished, another conflict, or a stop
+      in_rebase || { result=0; break; }
+      if [[ -n $(git diff --name-only --diff-filter=U) ]]; then
+        c_cur=1; c_load_steps; c_load_files; continue
+      fi
+      break
+    done
+  } always {
+    trap - WINCH
+    c_cook
+  }
+  case $result in
+    0) if (( ! c_quiet )); then   # (git rb's own run shows its done screen instead)
+         print -r -- "${GRN}✔${FG} ${B}Rebased ${c_branch}${NB}${R}"
+         print -r -- "  ${DIM}git rb undo puts it back as it was${R}"
+       fi ;;
+    2) print -r -- "${GRN}✔${FG} Gave up the rebase: ${B}${c_branch}${NB} is back as it was${R}" ;;
+    *) [[ -n $out ]] && print -r -- "$out" | command tail -5
+       if in_rebase; then
+         paused
+         [[ -n $(git diff --name-only --diff-filter=U) ]] && print -r -- "  ${DIM}Run git rb again to come back to this screen${R}"
+       fi ;;
+  esac
+  return $result   # 0 finished, 1 still under way, 2 given up
 }
 
 # --- Arguments --------------------------------------------------------------------------
@@ -190,7 +531,13 @@ if [[ $mode == edit ]]; then
 fi
 
 if [[ $mode == plan ]]; then
-if in_rebase; then paused; exit 0; fi
+if in_rebase; then
+  # stopped with conflicts, in a terminal: the conflict screen
+  if [[ -d $gitdir/rebase-merge && -n $(git diff --name-only --diff-filter=U) && -t 0 && -t 1 ]]; then
+    conflict_screen; exit 0
+  fi
+  paused; exit 0
+fi
 [[ -n $branch ]] || die "not on a branch (HEAD is detached)"
 
 # The default branch, as git cleanup finds it; origin's copy if there is one
@@ -285,30 +632,6 @@ filestat() {   # filestat <i> -> REPLY
     files[i]=${out:-${DIM}no file changes${FG}}
   fi
   REPLY=${files[i]}
-}
-
-# --- Drawing ------------------------------------------------------------------------------
-# Cut a string with escapes to n visible columns
-fit() {   # fit <text> <n> -> REPLY
-  local s=$1 n=$2 out="" c
-  local -i w=0
-  while [[ -n $s ]] && (( w < n )); do
-    if [[ $s == $'\e['* ]]; then
-      c=${(M)s#$'\e['[0-9;]#[a-zA-Z]}; out+=$c; s=${s#$c}
-    else
-      out+=${s[1]}; s=${s[2,-1]}; (( w++ ))
-    fi
-  done
-  [[ -n $s ]] && (( w >= n )) && out=${out[1,-2]}…
-  REPLY=$out
-}
-
-cur=1 top=1 status_msg=""
-cols=80 rows=24
-size() {
-  local s; s=$(stty size <&$tty 2>/dev/null) && rows=${s% *} cols=${s#* }
-  (( rows > 0 )) || rows=${LINES:-24}; (( cols > 0 )) || cols=${COLUMNS:-80}
-  (( cols < 40 )) && cols=40; (( rows < 12 )) && rows=12
 }
 
 draw() {
@@ -535,11 +858,17 @@ then_edit=""; (( as_text )) && then_edit=--then-edit
 GIT_SEQUENCE_EDITOR="${(q)self} --write-todo ${(q)run}/plan $then_edit" git -c advice.mergeConflict=false rebase -i --quiet --onto $onto $base
 result=$?
 if in_rebase; then
-  print
-  paused
-  print -r -- "  ${DIM}Run git rb again to see where it's up to, or git rb undo once it's finished${R}"
-  # the reword messages are still needed: leave them for git, in its own folder
-  exit 0
+  # a conflict: settle it on the conflict screen, which carries on from there
+  if [[ -n $(git diff --name-only --diff-filter=U) ]]; then
+    c_quiet=1
+    conflict_screen || exit 0   # still under way (a stop), or given up
+  else
+    print; paused
+    print -r -- "  ${DIM}Run git rb again to see where it's up to, or git rb undo once it's finished${R}"
+    # the reword messages are still needed: leave them for git
+    exit 0
+  fi
+  result=0
 fi
 command rm -rf $run
 (( result == 0 )) || die "the rebase didn't finish (git said why above); $branch is unchanged"

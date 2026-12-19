@@ -458,8 +458,16 @@ eject things show what they'll do and ask first (`-y` skips the question), and
     onto another branch, and `git rb -i` only tidies your own commits
   - `git rb undo` puts the branch back as it was before its last rebase, and
     won't if the branch has changed since
-  - Run during a paused rebase, it says which step it's on and which files
-    conflict
+  - When a rebase stops on a conflict, it opens the conflict screen: the
+    steps done and to come, each conflicted file and how many conflicts it has
+    left, and the first one side by side (main's version and this commit's,
+    and which commit on main changed it). ⏎ opens the file in your editor at
+    the conflict, `m` and `y` take one side, `s` skips the commit and `a` gives
+    up the rebase (both ask first). `c` adds the files and continues, and
+    carries on to the next conflict. It never says "ours" and "theirs",
+    which a rebase swaps. Run `git rb` during any paused rebase to come back
+    to it, even one started with plain git; with no terminal, it prints where
+    things are instead
   - It's also what every `git rebase -i` opens, in place of a text file
     (`sequence.editor`), including `--autosquash` and `git rebase --edit-todo`.
     There, `q` cancels the rebase (or, part-way, leaves the rest as it was),
@@ -658,7 +666,8 @@ progress, repo-relative folders, signal names, shell level, notifications, and
 the transient prompt in a real interactive shell), a mistyped command is offered its fix in plain words and never an internal `_` function, `git cleanup` removes normally merged
 and squash-merged branches but keeps unmerged ones, `git rb` follows a plan of
 folds, drops, rewords, moves and stops (keeping stacked branches with their
-commits), predicts conflicts, pauses on them, and undoes, and plain
+commits), predicts conflicts, settles them on the conflict screen (taking
+a side, fixing in the editor, skipping, giving up), and undoes, and plain
 `git rebase -i` opens it (or git's own editor, when it can't show the list), `pick` and `emily` choose
 and fill in commands correctly when keys are typed into a real terminal, every
 toolbox tool does its job on generated sample files (movies with and without

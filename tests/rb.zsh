@@ -95,14 +95,73 @@ has "fixup! is folded" "↳ fold" "$screen"
 rb $ENTER q -- git rb -i
 expect "fixup! folded in" $'Add the login form\nValidate the email field\nwip\ndebug prints\nAdd tests for the form' "$(subjects)"
 
-# --- A conflict pauses, and git rb says where things are -------------------------------
+# --- A conflict opens the conflict screen ----------------------------------------------
 repo conflict
-rb $ENTER -- git rb
-has "paused" "Rebase of login-form paused at step 1 of 5" "$screen"
-has "names the file" "✘ conflicts in: form.js" "$screen"
+rb $ENTER q -- git rb
+has "conflict screen" "Rebase paused at step 1 of 5" "$screen"
+has "the steps" "● " "$screen"
+has "the file" "✘ form.js" "$screen"
+has "how many left" "1 conflict left" "$screen"
+has "main's side" "main's version  function handleSubmit() {}" "$screen"
+has "this commit's side" "This commit     function submit() { check() }" "$screen"
+has "where main changed it" 'main changed it in "Rename submit"' "$screen"
+has "continue waits" "c continue, once form.js is resolved" "$screen"
+has "quitting leaves it paused" "Run git rb again to come back to this screen" "$screen"
+[[ $raw == *$'\e[31m✘'* ]] || fail "colors" "the conflicted file isn't red"
 out=$(git rb </dev/null 2>&1)
-has "git rb during the rebase" "conflicts in: form.js" "$out"
+has "no terminal: the plain summary" "conflicts in: form.js" "$out"
+
+# c too soon, then y takes this commit's side, and c carries on to the end
+rb c y c -- git rb
+has "c too soon" "Still to resolve: form.js" "$screen"
+has "y resolves" "✔ form.js" "$screen"
+has "finished" "✔ Rebased login-form" "$screen"
+expect "this commit's side was kept" "function submit() { check() }" "$(<form.js)"
+expect "every commit is on main" 5 "$(git rev-list --count main..)"
+in_rebase() { [[ -d .git/rebase-merge ]]; }
+in_rebase && fail "finished" "the rebase is still under way"
+
+# resolved, then quit: the summary says so (not "as planned")
+repo resolved-quit
+GIT_SEQUENCE_EDITOR=true git rebase -i main >/dev/null 2>&1
+rb y q -- git rb
+has "resolved and quit" "conflicts resolved: git rebase --continue" "$screen"
 git rebase --abort
+
+# m takes main's side
+repo take-main
+rb $ENTER m c q -- git rb
+expect "main's side was kept" "function handleSubmit() {}" "$(<form.js)"
+
+# fixing it in the editor: ⏎ opens it, and continue adds it
+repo fix-in-editor
+print -r -- '#!/bin/sh
+for f; do case $f in +*) ;; *) printf "function fixed() {}\n" > "$f" ;; esac; done' > $T/fixer; chmod +x $T/fixer
+GIT_EDITOR=$T/fixer rb $ENTER $ENTER c q -- git rb
+has "fixed in the editor" "fixed; added when you continue" "$screen"
+has "and carried on" "✔ Rebased login-form" "$screen"
+expect "the fix went in" "function fixed() {}" "$(<form.js)"
+
+# s skips the commit (after asking), a gives up (after asking)
+repo skip
+rb $ENTER s n s y q -- git rb
+has "skip asks" "Skip this commit, leaving out its changes?" "$screen"
+has "and finishes" "✔ Rebased login-form" "$screen"
+expect "the conflicting commit was left out" 4 "$(git rev-list --count main..)"
+repo give-up
+before=$(git rev-parse HEAD)
+rb $ENTER a y -- git rb
+has "give up asks" "Give up the rebase and put login-form back as it was?" "$screen"
+has "gave up" "Gave up the rebase: login-form is back as it was" "$screen"
+[[ $screen == *"Rebased login-form"* ]] && fail "give up" "said it rebased"
+expect "given up: as it was" $before "$(git rev-parse HEAD)"
+in_rebase && fail "give up" "the rebase is still under way"
+
+# a plain git rebase that stopped: git rb opens the screen for it
+repo plain-git
+GIT_SEQUENCE_EDITOR=true git rebase -i main >/dev/null 2>&1
+rb y c -- git rb
+has "after a plain git rebase" "✔ Rebased login-form" "$screen"
 
 # --- A planned stop ------------------------------------------------------------------------
 repo stop
