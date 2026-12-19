@@ -427,7 +427,7 @@ eject things show what they'll do and ask first (`-y` skips the question), and
 - `ls` colors (`LSCOLORS`): bold blue folders, magenta links, green executables
 - Loads `~/.zprofile.local` for machine-specific tool integrations
 
-**git** (`gitconfig`, `gitignore_global`)
+**git** (`gitconfig`, `gitignore_global`, `bin/`)
 - `main` as the default branch, vim as the editor
 - Safer defaults: fast-forward-only pulls, auto-pruned remote branches, first
   push of a new branch sets up tracking automatically
@@ -442,7 +442,7 @@ eject things show what they'll do and ask first (`-y` skips the question), and
   commit, keep changes), `git amend`, `git unstage`, `git discard`,
   `git branches`, `git aliases`
 - `git recent`: your branches, most recently used first, with when and the last
-  commit message
+  commit message (the 15 most recent, or `git recent <n>`)
 - `git cleanup`: deletes local branches already merged into `main`, including
   ones merged with GitHub's "Squash and merge". It fetches first, lists what it
   found and asks (`-y` to skip asking, `-n` to only list), never touches `main`

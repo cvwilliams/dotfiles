@@ -65,8 +65,11 @@ zstyle ':completion:*' menu select
 zstyle ':completion:*:*:*:*:descriptions' format '%F{green}-- %d --%f'
 zstyle ':completion:*:*:*:*:warnings' format '%F{red}-- No matches found --%f'
 zstyle ':completion:*:default' list-colors ''   # Default file-type colors (macOS ls doesn't set LS_COLORS)
-# git rb (bin/git-rb) among git's commands, completing branches and its words
-zstyle ':completion:*:*:git:*' user-commands 'rb:rebase with a plan you can see first'
+# git rb, git cleanup and git recent (bin/) among git's commands, completing branches and its words
+zstyle ':completion:*:*:git:*' user-commands \
+  'rb:rebase with a plan you can see first' \
+  'cleanup:delete local branches already merged into main' \
+  'recent:your branches, most recently used first'
 _git-rb() {
   _alternative \
     'words:action:((undo\:"put the branch back as it was before the last rebase" -i\:"tidy this branch'"'"'s own commits"))' \

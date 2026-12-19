@@ -20,6 +20,8 @@ zsh -n "$REPO/zshrc" || fail "zshrc has a syntax error"
 zsh -n "$REPO/zprofile" || fail "zprofile has a syntax error"
 zsh -n "$REPO/aliases.zsh" || fail "aliases.zsh has a syntax error"
 zsh -n "$REPO/bin/git-rb" || fail "bin/git-rb has a syntax error"
+bash -n "$REPO/bin/git-cleanup" || fail "bin/git-cleanup has a syntax error"
+bash -n "$REPO/bin/git-recent" || fail "bin/git-recent has a syntax error"
 zsh -n "$REPO/functions.zsh" || fail "functions.zsh has a syntax error"
 for f in "$REPO"/toolbox/*.zsh; do
   zsh -n "$f" || fail "toolbox/$(basename "$f") has a syntax error"
