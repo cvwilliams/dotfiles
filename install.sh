@@ -100,8 +100,12 @@ carry_over_shell_file() {   # carry_over_shell_file <name, e.g. .zshrc>
     echo "ok      ~/$1's settings are already in ~/$1.local"
     return 0
   fi
+  # (a blank line after what's there already; checked first, as the block
+  # below writes to the file)
+  local gap=""
+  if [[ -s "$local_file" ]]; then gap=$'\n'; fi
   {
-    if [[ -s "$local_file" ]]; then echo; fi
+    printf '%s' "$gap"
     echo "# --- From your own ~/$1, moved here by install.sh on $(date '+%Y-%m-%d') ---"
     awk -v self="$1.local" '
       $0 !~ /^[[:space:]]*#/ && index($0, self) && $0 ~ /(^|[^[:alnum:]_])(source|\.)[[:space:]]/ {
