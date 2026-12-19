@@ -1,0 +1,180 @@
+#!/bin/zsh -f
+# tests/rb.zsh -- checks git rb (bin/git-rb): the plan screen, running the
+# plan, conflicts, stops, undo, and what it refuses to do
+#
+#   zsh -f tests/rb.zsh <empty folder>
+#
+# Run with HOME set to a throwaway home that has the dotfiles installed
+# (tests/smoke.sh does this), so the repo's gitconfig is the one in use. Each
+# check makes a small repo and types keys into git rb in a real terminal
+# (tests/tty.pl). Exits non-zero on failure.
+
+setopt err_return no_unset
+T=${1:?usage: rb.zsh <empty folder>}
+TESTS=${${(%):-%x}:A:h}
+path=($TESTS:h/bin $path)
+export GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=T GIT_COMMITTER_EMAIL=t@example.com
+export COLUMNS=100 LINES=20 TERM=xterm-256color
+unsetopt err_return
+
+typeset -i failures=0
+fail() { print -r -- "rb ($1):"; shift; print -r -- "  $*"; (( failures++ )); }
+expect() { [[ $3 == "$2" ]] || fail "$1" "expected ${(q+)2}, got ${(q+)3}"; }
+has() { [[ $3 == *"$2"* ]] || fail "$1" "expected to see ${(q+)2} in: $3"; }
+
+# Type keys into git rb; the screen, without escapes, goes in $screen
+typeset screen
+rb() {   # rb <keys>... -- <args>
+  local log=$T/screen.log
+  TTY_READY=$'\e[?1049h' TTY_TIMEOUT=30 TTY_LOG=$log perl $TESTS/tty.pl "$@" >/dev/null 2>&1
+  screen=$(perl -pe 's/\e\[[0-9;?]*[a-zA-Z]//g; s/\r//g' $log)
+  raw=$(<$log)
+}
+subjects() { git log --reverse --format=%s main..; }
+
+# A repo: main and login-form both change form.js, so its first commit conflicts
+repo() {   # repo <name>
+  local d=$T/$1
+  mkdir -p $d && cd $d || return 1
+  git init -q -b main
+  print 'function submit() {}' > form.js; git add .; git commit -qm Start
+  git switch -qc login-form
+  print 'function submit() { check() }' > form.js; git commit -qam 'Add the login form'
+  print v > validate.js; git add .; git commit -qm 'Validate the email field'
+  print v2 > validate.js; git commit -qam wip
+  print dbg > debug.txt; git add .; git commit -qm 'debug prints'
+  print t > test.js; git add .; git commit -qm 'Add tests for the form'
+  git switch -q main
+  print 'function handleSubmit() {}' > form.js; git commit -qam 'Rename submit'
+  git switch -q login-form
+}
+DOWN=$'\e[B' SHIFT_DOWN=$'\e[1;2B' ENTER=$'\r'
+
+# --- The plan screen: what it shows, and quitting changes nothing ----------------------
+repo plan
+before=$(git rev-parse HEAD)
+rb q -- git rb
+has "header" "Rebase login-form onto main" "$screen"
+has "what's new on main" "main has 1 new commit" "$screen"
+has "lists the commits" "Validate the email field" "$screen"
+has "predicts the conflict" "⚠ stops" "$screen"
+has "says where" "Will stop here, with a conflict in form.js" "$screen"
+has "the result" "Result: 5 commits on top of main, 1 stop to expect" "$screen"
+has "quitting" "Nothing changed." "$screen"
+expect "quitting leaves the branch alone" $before "$(git rev-parse HEAD)"
+[[ $raw == *$'\e[33m⚠'* ]] || fail "colors" "the predicted stop isn't yellow"
+
+# --- Tidying: fold, drop, reword and move ---------------------------------------------
+repo tidy
+git branch part1 HEAD~3   # a branch stacked on "Validate the email field"
+# down to wip: fold; down: drop; down: reword; then move it up above the dropped one
+rb $DOWN $DOWN f $DOWN d $DOWN r $'\x15' $'Test the login form\r' $'\e[1;2A' $ENTER q -- git rb -i
+has "tidy header" "Tidy login-form" "$screen"
+has "done screen" "✔ Rebased login-form" "$screen"
+has "counts" "5 commits → 3" "$screen"
+expect "the plan was followed" $'Add the login form\nValidate the email field\nTest the login form' "$(subjects)"
+expect "fold kept the folded commit's change" v2 "$(<validate.js)"
+[[ -e debug.txt ]] && fail "drop" "debug.txt is still there"
+expect "a stacked branch moved too (rebase.updateRefs)" "Validate the email field" "$(git log -1 --format=%s part1)"
+git merge-base --is-ancestor part1 HEAD || fail "updateRefs" "part1 isn't on the rebased branch"
+
+# --- Undo ---------------------------------------------------------------------------------
+out=$(git rb undo 2>&1)
+has "undo" "is back as it was before the rebase" "$out"
+expect "undo puts every commit back" 5 "$(git rev-list --count main..)"
+out=$(git rb undo 2>&1)
+has "undo twice" "wasn't a rebase, so there's nothing for undo to put back" "$out"
+
+# --- fixup! commits start out folded under the commit they fix ------------------------
+repo autosquash
+print 'function submit() { check(); ok() }' > form.js; git commit -qam 'fixup! Add the login form'
+rb q -- git rb -i
+has "fixup! is folded" "↳ fold" "$screen"
+[[ $screen == *"Add the login form"*"fixup! Add the login form"*"Validate the email field"* ]] \
+  || fail "autosquash" "fixup! isn't right under its commit: $screen"
+rb $ENTER q -- git rb -i
+expect "fixup! folded in" $'Add the login form\nValidate the email field\nwip\ndebug prints\nAdd tests for the form' "$(subjects)"
+
+# --- A conflict pauses, and git rb says where things are -------------------------------
+repo conflict
+rb $ENTER -- git rb
+has "paused" "Rebase of login-form paused at step 1 of 5" "$screen"
+has "names the file" "✘ conflicts in: form.js" "$screen"
+out=$(git rb </dev/null 2>&1)
+has "git rb during the rebase" "conflicts in: form.js" "$out"
+git rebase --abort
+
+# --- A planned stop ------------------------------------------------------------------------
+repo stop
+rb $DOWN s $ENTER -- git rb -i
+has "stops as planned" "stop here, as planned" "$screen"
+expect "stopped after the second commit" "Validate the email field" "$(git log -1 --format=%s)"
+git rebase --continue >/dev/null 2>&1
+expect "continues" 5 "$(git rev-list --count main..)"
+
+# --- The default: git rebase -i opens the plan screen (sequence.editor) -----------------
+# A stand-in for git's own editor, which records what it was given
+print -r -- '#!/bin/sh
+cp "$1" "${0%/*}/editor-saw"' > $T/editor; chmod +x $T/editor
+saw() { command cat $T/editor-saw 2>/dev/null; command rm -f $T/editor-saw; }
+
+repo default
+before=$(git rev-parse HEAD)
+rb q -- git rebase -i main
+has "git rebase -i: header" "Rebase login-form onto main" "$screen"
+has "git rebase -i: predicts the conflict" "⚠ stops" "$screen"
+has "git rebase -i: q cancels" "Rebase cancelled: nothing changed." "$screen"
+expect "cancelling leaves the branch alone" $before "$(git rev-parse HEAD)"
+[[ -d .git/rebase-merge ]] && fail "cancel" "a rebase is still under way"
+
+# tidying with plain git: drop debug prints
+rb $DOWN $DOWN $DOWN d $ENTER -- git rebase -i HEAD~5
+has "git rebase -i HEAD~5: tidy header" "Tidy login-form" "$screen"
+expect "git rebase -i follows the plan" $'Add the login form\nValidate the email field\nwip\nAdd tests for the form' "$(subjects)"
+
+# --autosquash: git's own fold shows as one
+print 'function submit() { check(); ok() }' > form.js; git commit -qam 'fixup! Add the login form'
+rb $ENTER -- git rebase -i --autosquash HEAD~5
+has "git's fixup shows as a fold" "↳ fold" "$screen"
+expect "and is folded" $'Add the login form\nValidate the email field\nwip\nAdd tests for the form' "$(subjects)"
+
+# e: the plan so far, as text in git's own editor
+second=$(git rev-parse HEAD~1)   # the second of the three
+GIT_EDITOR=$T/editor rb $DOWN d e -- git rebase -i HEAD~3
+out=$(saw)
+[[ $out == *"drop $second"* ]] || fail "e" "git's editor didn't get the plan with the drop: $out"
+
+# what it can't show goes to git's own editor
+repo fallback
+GIT_EDITOR=$T/editor rb -- git rebase -i --exec true main
+has "--exec opens git's editor" "exec true" "$(saw)"
+git rebase --abort 2>/dev/null
+GIT_EDITOR=$T/editor git rebase -i HEAD~2 </dev/null >/dev/null 2>&1
+has "no terminal: git's editor" "pick" "$(saw)"
+
+# part-way: git rebase --edit-todo shows the rest
+repo midway
+rb s $ENTER -- git rb -i
+rb $DOWN d $ENTER -- git rebase --edit-todo
+has "--edit-todo header" "Rest of the rebase of login-form" "$screen"
+git rebase --continue >/dev/null 2>&1
+expect "--edit-todo follows the plan" $'Add the login form\nValidate the email field\ndebug prints\nAdd tests for the form' "$(subjects)"
+repo midway-keep
+rb s $ENTER -- git rb -i
+rb $DOWN d q -- git rebase --edit-todo
+has "--edit-todo q keeps the rest" "The rest of the rebase is as it was." "$screen"
+git rebase --continue >/dev/null 2>&1
+expect "and the rest ran as before" 5 "$(git rev-list --count main..)"
+
+# --- NO_COLOR, and what it refuses ---------------------------------------------------------
+repo plain
+NO_COLOR=1 rb q -- git rb
+[[ $raw == *$'\e['3[0-7]m* || $raw == *$'\e[90m'* ]] && fail "NO_COLOR" "the screen still has colors"
+has "NO_COLOR keeps the symbols" "⚠ stops" "$screen"
+out=$(git rb </dev/null 2>&1)
+has "needs a terminal" "needs a terminal" "$out"
+git switch -q main
+out=$(git rb 2>&1 </dev/null)
+has "on main itself" "you're on main itself" "$out"
+
+(( failures == 0 ))

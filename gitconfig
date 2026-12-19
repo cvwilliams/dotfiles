@@ -32,9 +32,17 @@
 
 [rebase]
 	autoStash = true             # Stash and restore local changes around a rebase
+	autoSquash = true            # fixup! commits fold into the commit they fix
+	updateRefs = true            # Branches stacked on this one move with it
+
+# git rebase -i opens git rb's plan screen (bin/git-rb) instead of a text file.
+# Where git rb isn't on PATH (a GUI app, say), git's own editor opens as before.
+[sequence]
+	editor = "f() { if command -v git-rb >/dev/null 2>&1; then git-rb --edit \"$1\"; else eval \"$(git var GIT_EDITOR)\" '\"$1\"'; fi; }; f"
 
 [rerere]
 	enabled = true               # Remember how a conflict was resolved and reuse it
+	autoUpdate = true            # ...and stage what it resolved, so you only check it
 
 [commit]
 	verbose = true               # Show the diff below the commit message in the editor

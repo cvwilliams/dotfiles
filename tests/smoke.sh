@@ -19,6 +19,7 @@ fail() { echo "FAIL  $*" >&2; exit 1; }
 zsh -n "$REPO/zshrc" || fail "zshrc has a syntax error"
 zsh -n "$REPO/zprofile" || fail "zprofile has a syntax error"
 zsh -n "$REPO/aliases.zsh" || fail "aliases.zsh has a syntax error"
+zsh -n "$REPO/bin/git-rb" || fail "bin/git-rb has a syntax error"
 zsh -n "$REPO/functions.zsh" || fail "functions.zsh has a syntax error"
 for f in "$REPO"/toolbox/*.zsh; do
   zsh -n "$f" || fail "toolbox/$(basename "$f") has a syntax error"
@@ -151,6 +152,11 @@ out="$(HOME="$TEST_HOME" ZDOTDIR="$TEST_HOME" zsh -l -i -c "source '$REPO/tests/
   || fail "keys:
 $out"
 pass "line-editor keys"
+
+# git rb: the plan screen, typed into a real terminal (tests/rb.zsh)
+out="$(HOME="$TEST_HOME" zsh -f "$REPO/tests/rb.zsh" "$TEST_HOME/rb" 2>&1)" || fail "git rb:
+$out"
+pass "git rb"
 
 # Option as Meta: the waiting list and job, with a pretend Terminal (tests/option-as-meta.sh)
 out="$(bash "$REPO/tests/option-as-meta.sh" 2>&1)" || fail "option-as-meta.sh:

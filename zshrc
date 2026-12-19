@@ -65,6 +65,13 @@ zstyle ':completion:*' menu select
 zstyle ':completion:*:*:*:*:descriptions' format '%F{green}-- %d --%f'
 zstyle ':completion:*:*:*:*:warnings' format '%F{red}-- No matches found --%f'
 zstyle ':completion:*:default' list-colors ''   # Default file-type colors (macOS ls doesn't set LS_COLORS)
+# git rb (bin/git-rb) among git's commands, completing branches and its words
+zstyle ':completion:*:*:git:*' user-commands 'rb:rebase with a plan you can see first'
+_git-rb() {
+  _alternative \
+    'words:action:((undo\:"put the branch back as it was before the last rebase" -i\:"tidy this branch'"'"'s own commits"))' \
+    'branches:branch:__git_branch_names'
+}
 
 # ==============================================================================
 # 3. MINIMALIST SINGLE-LINE PROMPT & TIMER
