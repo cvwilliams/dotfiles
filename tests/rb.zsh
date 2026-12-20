@@ -94,6 +94,11 @@ has "fixup! is folded" "↳ fold" "$screen"
   || fail "autosquash" "fixup! isn't right under its commit: $screen"
 rb $ENTER q -- git rb -i
 expect "fixup! folded in" $'Add the login form\nValidate the email field\nwip\ndebug prints\nAdd tests for the form' "$(subjects)"
+# undo keeps a fixup! you made yourself (only git rb fix's own is taken back)
+out=$(git rb undo 2>&1)
+has "undo after your own fixup!" "is back as it was before the rebase" "$out"
+expect "undo keeps your fixup! commit" "fixup! Add the login form" "$(git log -1 --format=%s)"
+expect "undo: nothing staged" "" "$(git status --porcelain)"
 
 # --- A conflict opens the conflict screen ----------------------------------------------
 repo conflict
@@ -214,9 +219,20 @@ out=$(git rb fix </dev/null 2>&1)
 has "nothing to fold" "nothing to fold in: you have no changes" "$out"
 print v5 > validate.js
 out=$(git rb fix </dev/null 2>&1)
-has "nothing staged" "nothing staged: stage what to fold in (git add -p), or use git rb fix -a" "$out"
+has "nothing staged" "nothing staged: stage what to fold in (git hunks), or use git rb fix -a" "$out"
 out=$(git rb fix -a main </dev/null 2>&1)
 has "not the branch's own" "isn't one of login-form's own commits" "$out"
+git reset -q --hard
+
+# a rebase that can't start: nothing folded in, and no fixup! left behind
+before=$(git rev-parse HEAD)
+print v6 > validate.js; git add validate.js; print dirty > test.js
+out=$(git -c rebase.autoStash=false rb fix HEAD~2 </dev/null 2>&1)
+has "fix: rebase didn't start" "the rebase didn't start, so nothing was folded in" "$out"
+hasnt_ok=${out//*Folded your staged changes*/yes}
+[[ $hasnt_ok == yes ]] && fail "fix: rebase didn't start" "said it folded the changes in: $out"
+expect "fix: rebase didn't start, the commits as before" $before "$(git rev-parse HEAD)"
+expect "fix: rebase didn't start, still staged" $' M test.js\nM  validate.js' "$(git status --porcelain)"
 git reset -q --hard
 
 # --- The default: git rebase -i opens the plan screen (sequence.editor) -----------------

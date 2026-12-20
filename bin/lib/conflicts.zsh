@@ -141,7 +141,9 @@ c_load_files() {
     merge) key=$(<$gitdir/MERGE_HEAD) ;;
     cherry-pick) key=$(git rev-parse --verify --quiet CHERRY_PICK_HEAD 2>/dev/null) ;;
     revert) key=$(git rev-parse --verify --quiet REVERT_HEAD 2>/dev/null) ;;
-    *) key=$c_kind ;;
+    # nothing marks a stash's (or other) conflict apart from the next one,
+    # so its list lasts only while the screen is open
+    *) key="$c_kind $$" ;;
   esac
   local -a now seen
   now=(${(f)"$(git diff --name-only --diff-filter=U)"})
@@ -169,16 +171,27 @@ c_left() {   # c_left <file> -> REPLY
 c_sides() {   # c_sides <file> -> REPLY: "23", "2", "3" or ""
   REPLY=""
   local l
-  for l in ${(f)"$(git ls-files -u -- $1)"}; do
+  for l in ${(f)"$(git --literal-pathspecs ls-files -u -- $1)"}; do
     [[ $l == *' '2$'\t'* ]] && REPLY+=2
     [[ $l == *' '3$'\t'* ]] && REPLY+=3
   done
+}
+# Untouched: a conflict git couldn't mark (a binary file, or one set to
+# merge=binary), still just as git left it, which is one side's version
+c_untouched() {   # c_untouched <file>
+  local f=$1 here ours theirs
+  [[ -f $f ]] || return 1
+  here=$(git --literal-pathspecs hash-object -- $f 2>/dev/null) || return 1
+  ours=$(git rev-parse --verify --quiet ":2:$f" 2>/dev/null)
+  theirs=$(git rev-parse --verify --quiet ":3:$f" 2>/dev/null)
+  [[ $here == $ours && $ours != $theirs ]]
 }
 # Settled: no longer unmerged, or fixed with no conflicts left
 c_settled() {   # c_settled <file>
   (( ! ${+c_unmerged[$1]} )) && return 0
   c_sides $1; [[ $REPLY == 23 ]] || return 1
-  c_left $1; (( REPLY == 0 ))
+  c_left $1; (( REPLY == 0 )) || return 1
+  ! c_untouched $1
 }
 c_open() {   # files not settled -> reply
   reply=()
@@ -209,7 +222,8 @@ c_draw() {
       if [[ $REPLY != 23 ]]; then st="${RED}✘${FG} $f" right="${RED}deleted on one side"
       else
         c_left $f
-        if (( REPLY == 0 )); then st="${GRN}✔${FG} $f" right="${DIM}fixed; added when you continue"
+        if (( REPLY == 0 )) && c_untouched $f; then st="${RED}✘${FG} $f" right="${RED}choose a side: m or y"
+        elif (( REPLY == 0 )); then st="${GRN}✔${FG} $f" right="${DIM}fixed; added when you continue"
         else st="${RED}✘${FG} $f" right="${RED}$REPLY conflict${${REPLY:#1}:+s} left"; fi
       fi
     fi
@@ -245,6 +259,8 @@ c_draw() {
   lw=$(( ${#c_ours} > ${#c_theirs} ? ${#c_ours} : ${#c_theirs} ))
   if [[ -z $f ]] || (( ! ${+c_unmerged[$f]} )); then
     ui_line " ${DIM}Nothing left to settle in ${f:-this step}"
+  elif (( ! ${#ours} && ! ${#theirs} )) && c_untouched $f; then
+    ui_line " ${DIM}Git couldn't mark this conflict in the file, which still holds ${FG}${c_ours}${DIM}: m keeps it, y takes ${c_theirs}"
   elif (( ! ${#ours} && ! ${#theirs} )); then
     ui_line " ${DIM}No conflict markers left: it's added when you continue"
   else
@@ -260,7 +276,7 @@ c_draw() {
       (( ${#lines} > 3 )) && ui_line " ${(r:lw:: :)_e}  ${DIM}… $(( ${#lines} - 3 )) more lines"
     done
     if [[ -n $c_range ]]; then
-      local by; by=$(git log -1 --format=%s $c_range -- $f 2>/dev/null)
+      local by; by=$(git --literal-pathspecs log -1 --format=%s $c_range -- $f 2>/dev/null)
       [[ -n $by ]] && ui_line " ${DIM}$c_other changed it in \"$by\""
     fi
   fi
@@ -291,9 +307,9 @@ c_take() {   # c_take <2|3>
   if (( ! ${+c_unmerged[$f]} )); then c_note="$f is resolved already"; return; fi
   c_sides $f
   if [[ $REPLY == *$side* ]]; then
-    git checkout --quiet $how -- $f 2>/dev/null && git add -- $f 2>/dev/null || c_note="Couldn't take that side of $f"
+    git --literal-pathspecs checkout --quiet $how -- $f 2>/dev/null && git --literal-pathspecs add -- $f 2>/dev/null || c_note="Couldn't take that side of $f"
   else
-    git rm --quiet -- $f >/dev/null 2>&1 || c_note="Couldn't remove $f"
+    git --literal-pathspecs rm --quiet -- $f >/dev/null 2>&1 || c_note="Couldn't remove $f"
   fi
 }
 
@@ -316,7 +332,7 @@ c_going() {
 # Settle what's resolved and go on
 c_continue() {   # -> REPLY (git's words)
   local f
-  for f in $c_files; do (( ${+c_unmerged[$f]} )) && git add -- $f; done
+  for f in $c_files; do (( ${+c_unmerged[$f]} )) && git --literal-pathspecs add -- $f; done
   # a copied or undone commit that now changes nothing can't be committed
   if [[ $c_kind == (cherry-pick|revert) ]] && git diff --cached --quiet HEAD 2>/dev/null; then
     c_note="Resolved like that, the commit changes nothing, so there's nothing to commit: s skips it"
@@ -329,7 +345,7 @@ c_continue() {   # -> REPLY (git's words)
     revert) c_git revert --continue ;;
     *) # a stash (or the like) has nothing to continue: just leave its
        # changes in the files, unstaged, as a stash normally does
-       REPLY=""; git restore --staged -- $c_files 2>/dev/null ;;
+       REPLY=""; git --literal-pathspecs restore --staged -- $c_files 2>/dev/null ;;
   esac
 }
 

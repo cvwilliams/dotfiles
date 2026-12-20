@@ -22,9 +22,18 @@ small=0
 case ${1-} in
   -h|--help) sed -n '2,7p' $self | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
-paths=("$@")
 [[ $(git rev-parse --is-inside-work-tree 2>/dev/null) == true ]] || die "not in a working tree"
-cd "$(git rev-parse --show-toplevel)" || die "can't get to the top of the repo"
+# The paths are from here; git hunks works from the top of the repo, so
+# make them relative to that (or git would look for them in the wrong place)
+top=$(git rev-parse --show-toplevel) || die "can't find the top of the repo"
+for arg in "$@"; do
+  p=$arg; [[ $p == /* ]] || p=$PWD/$p
+  p=${p:A}
+  if [[ $p == ${top:A} ]]; then paths+=(.)
+  elif [[ $p == ${top:A}/* ]]; then paths+=("${p#${top:A}/}")
+  else die "$arg is outside this repo"; fi
+done
+cd "$top" || die "can't get to the top of the repo"
 
 # --- The parts ------------------------------------------------------------------------
 # One row a part: its side (staged, unstaged or new), file, kind (hunk, or
@@ -124,8 +133,8 @@ toggle() {   # stage or unstage the current part
   case ${h_side[i]}:${h_kind[i]} in
     unstaged:hunk) apply $i --cached ;;
     staged:hunk)   apply $i --cached -R ;;
-    unstaged:file|new:file) git add -- $f 2>/dev/null || note="Couldn't stage $f" ;;
-    staged:file)   git restore --staged -- $f 2>/dev/null || note="Couldn't unstage $f" ;;
+    unstaged:file|new:file) git --literal-pathspecs add -- $f 2>/dev/null || note="Couldn't stage $f" ;;
+    staged:file)   git --literal-pathspecs restore --staged -- $f 2>/dev/null || note="Couldn't unstage $f" ;;
   esac
 }
 toggle_file() {   # all of the current file, one way: staged if any of it isn't
@@ -133,8 +142,8 @@ toggle_file() {   # all of the current file, one way: staged if any of it isn't
   for (( i = 1; i <= ${#h_file}; i++ )); do
     [[ ${h_file[i]} == $f && ${h_side[i]} != staged ]] && any=1
   done
-  if (( any )); then git add -- $f 2>/dev/null || note="Couldn't stage $f"
-  else git restore --staged -- $f 2>/dev/null || note="Couldn't unstage $f"; fi
+  if (( any )); then git --literal-pathspecs add -- $f 2>/dev/null || note="Couldn't stage $f"
+  else git --literal-pathspecs restore --staged -- $f 2>/dev/null || note="Couldn't unstage $f"; fi
 }
 discard() {   # throw away the current part's changes (it has asked)
   apply $cur -R && note=""
@@ -228,7 +237,7 @@ draw() {
   elif [[ ${h_side[cur]} == new ]]; then
     ui_line " ${DIM}${h_file[cur]}: a new binary file"; shown=1
   else
-    ui_line " ${DIM}${h_file[cur]}: $(git diff --stat ${${h_side[cur]:#unstaged}:+--cached} -- ${h_file[cur]} 2>/dev/null | command head -1 | command sed 's/^ *//')"
+    ui_line " ${DIM}${h_file[cur]}: $(git --literal-pathspecs diff --stat ${${h_side[cur]:#unstaged}:+--cached} -- ${h_file[cur]} 2>/dev/null | command head -1 | command sed 's/^ *//')"
     shown=1
   fi
   for (( ; shown < room; shown++ )); do screen+=$'\e[K\n'; done

@@ -104,6 +104,29 @@ has "revert: done" "Undid the commit on main" "$screen"
 expect "revert kept the fix" reverted "$(head -1 f.txt)"
 expect "revert committed" "" "$(git status --porcelain)"
 
+# a name git could read as a pattern touches only that file
+repo resolve-glob
+print 1 > '[ab].txt'; print 1 > a.txt; git add .; git commit -qm Names
+git switch -qc feature; print feature > '[ab].txt'; git commit -qam 'Feature names'
+git switch -q main; print main > '[ab].txt'; git commit -qam 'Main names'
+print 'my edit' > a.txt
+git merge feature >/dev/null 2>&1
+run y c -- git resolve
+expect "pattern-like name: took feature's" feature "$(<'[ab].txt')"
+expect "pattern-like name: a.txt kept" "my edit" "$(<a.txt)"
+
+# a binary conflict (no markers) stays open until a side is chosen
+repo resolve-binary
+printf 'base\0x' > b.bin; git add .; git commit -qm Binary
+git switch -qc feature; printf 'feature\0x' > b.bin; git commit -qam 'Feature binary'
+git switch -q main; printf 'main\0x' > b.bin; git commit -qam 'Main binary'
+git merge feature >/dev/null 2>&1
+run c y c -- git resolve
+has "binary: still open" "Still to resolve: b.bin" "$screen"
+has "binary: says to choose" "choose a side: m or y" "$screen"
+expect "binary: took feature's" feature "$(head -c 7 b.bin)"
+[[ -f .git/MERGE_HEAD ]] && fail "binary" "the merge wasn't committed"
+
 # no terminal: a summary
 clash resolve-plain
 git merge feature >/dev/null 2>&1
@@ -146,6 +169,33 @@ has "stash: kept" "git keeps a stash that hit a conflict" "$screen"
 expect "stash conflict: took the stash's" stashed "$(head -1 f.txt)"
 expect "stash conflict: left unstaged" " M f.txt" "$(git status --porcelain)"
 expect "stash conflict: stash kept" 1 "$(git stash list | wc -l | tr -d ' ')"
+
+# quitting one stash conflict doesn't carry its files into the next
+repo stash-stale
+print 1 > g.txt; git add g.txt; git commit -qm 'Add g'
+print -l 'stashed' 'two' > f.txt; git stash -q -m 'F'
+print -l 'committed' 'two' > f.txt; git commit -qam 'Change f'
+git stash apply -q >/dev/null 2>&1
+run q -- git resolve
+git checkout -q --theirs -- f.txt; git add f.txt; git commit -qm 'Settled by hand' >/dev/null 2>&1
+print stashed > g.txt; git stash -q -m 'G'
+print committed > g.txt; git commit -qam 'Change g'
+print -l 'staged' 'two' > f.txt; git add f.txt
+git stash apply -q >/dev/null 2>&1
+run y c -- git resolve
+hasnt "stash: no stale files" "f.txt  " "$screen"
+expect "stash: your staging kept" "M  f.txt" "$(git status --porcelain -- f.txt)"
+expect "stash: took the stash's g" stashed "$(<g.txt)"
+cd $T/stash-clash
+
+# git brings back part of a stash, then stops: say what it said, and that
+repo stash-partial
+print -l 'stashed' 'two' > f.txt; print u > u.txt; git stash -q -u -m 'With a new file'
+print mine > u.txt
+run a q -- git stashes
+has "stash: git's reason" "Couldn't apply it: u.txt already exists; some of it came back" "$screen"
+has "stash: some came back" "; some of it came back" "$screen"
+cd $T/stash-clash
 
 out=$(git stashes </dev/null)
 has "stashes, no terminal" "stash@{0}: On main: Clashes" "$out"
@@ -192,6 +242,19 @@ expect "hunks: y throws it away" 1 "$(git diff | grep -c '^+[a-z]')"
 # c commits what's staged
 run " " c -- env GIT_EDITOR='sh -c "echo Staged part > \$1" sh' git hunks
 expect "hunks: committed" "Staged part" "$(git log -1 --format=%s 2>/dev/null)"
+
+# names that look like patterns, and paths from a subfolder
+repo hunks-paths
+mkdir sub; print 1 > a.txt; print 1 > b.txt; print 1 > '[ab].txt'; print 1 > sub/a.txt
+git add .; git commit -qm Files
+print 2 > a.txt; print 2 > b.txt; print 2 > '[ab].txt'; print 2 > sub/a.txt
+run a q -- git hunks '[ab].txt'
+expect "hunks: only the pattern-like file" '[ab].txt' "$(git diff --cached --name-only)"
+git reset -q
+cd sub
+run a q -- git hunks a.txt
+expect "hunks: a path from a subfolder" sub/a.txt "$(git diff --cached --name-only)"
+cd ..; git reset -q
 
 repo hunks-none
 out=$(git hunks 2>&1)

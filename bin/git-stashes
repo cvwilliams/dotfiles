@@ -85,18 +85,24 @@ draw() {
 
 # Bring a stash back: bring <apply|pop>
 bring() {
-  local how=$1 ref=${s_ref[cur]} out ok=0
-  # keep what was staged staged, if that works; otherwise just bring it back
+  local how=$1 ref=${s_ref[cur]} out ok=0 before
+  before=$(git status --porcelain 2>/dev/null)
+  # keep what was staged staged, if that works; otherwise (if that changed
+  # nothing) just bring it back
   if out=$(git stash $how --index $ref 2>&1); then ok=1
-  elif ! has_conflicts && out=$(git stash $how $ref 2>&1); then ok=1; fi
+  elif ! has_conflicts && [[ $(git status --porcelain 2>/dev/null) == "$before" ]] \
+       && out=$(git stash $how $ref 2>&1); then ok=1; fi
   if (( ok )); then
     done_msg="${how:s/apply/Applied/:s/pop/Popped/} $ref"
     [[ $how == apply ]] && done_msg+="; it's still here"
     load; return
   fi
   if has_conflicts; then then_resolve=1; return; fi
-  note="Couldn't $how it: ${${(M)${(f)out}:#error:*}[1]:-${${(f)out}[1]-git refused}}"
-  note=${note/error: /}
+  local -a errs=(${(M)${(@f)out}:#error:*}) lines=(${(@f)out}) exists=(${(M)${(@f)out}:#* already exists, no checkout})
+  note="Couldn't $how it: ${${errs[1]:-${lines[1]:-git refused}}#error: }"
+  (( ${#exists} )) && note="Couldn't $how it: ${exists[1]%, no checkout}"   # the file in the way
+  # git can bring back some of it before failing
+  [[ $(git status --porcelain 2>/dev/null) != "$before" ]] && note+="; some of it came back"
 }
 
 load

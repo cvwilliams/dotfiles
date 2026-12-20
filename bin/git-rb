@@ -109,8 +109,10 @@ undo() {
   git reset --quiet --keep $old || die "couldn't put $branch back (your changes would be overwritten)"
   # After git rb fix, the commit before the rebase is its fixup!: take that
   # back too, so the changes are staged again, as they were
-  if [[ ${log[found+1]#* } == 'commit (fixup): '* || ${log[found+1]#* } == 'commit: fixup! '* ]] \
-     && [[ $(git log -1 --format=%s $old) == 'fixup! '* ]]; then
+  # (git rb fix notes its commit, so a fixup! you made yourself stays)
+  local fixmark=$gitdir/git-rb-fix
+  if [[ -f $fixmark && $(<$fixmark) == $old ]]; then
+    command rm -f $fixmark
     git reset --quiet --soft 'HEAD^'
     print -r -- "${GRN}✔${FG} ${B}$branch${NB} is back as it was before git rb fix, with your changes staged again${R}"
     return
@@ -200,6 +202,7 @@ fx_run() {   # fx_run <t> -> 0 done, 1 still under way, 2 given up
   target=${fx_ids[t]}
   git commit --quiet --fixup=$target || die "couldn't commit your staged changes"
   fixup=$(git rev-parse HEAD)
+  print -r -- $fixup >| $gitdir/git-rb-fix   # for git rb undo
   run=$(mktemp -d "${TMPDIR:-/tmp}/git-rb.XXXXXX") || die "can't make a temporary folder"
   {
     print -r -- "keep $target -"
@@ -208,6 +211,14 @@ fx_run() {   # fx_run <t> -> 0 done, 1 still under way, 2 given up
   } > $run/plan
   GIT_SEQUENCE_EDITOR="${(q)self} --write-todo ${(q)run}/plan" \
     git -c advice.mergeConflict=false rebase -i --quiet --onto "$target^" "$target^"
+  rc=$?
+  if (( rc )) && ! in_rebase; then
+    # it never started (git said why): leave things as they were
+    command rm -rf $run
+    [[ $(git rev-parse HEAD) == $fixup ]] && git reset --quiet --soft 'HEAD^'
+    command rm -f $gitdir/git-rb-fix
+    die "the rebase didn't start, so nothing was folded in; your changes are staged as before"
+  fi
   rc=0
   if in_rebase; then
     if [[ -n $(git diff --name-only --diff-filter=U) && -t 0 && -t 1 ]]; then
@@ -240,7 +251,7 @@ fix_main() {
   if (( fix_all )); then git add -u || die "couldn't stage your changes"; fi
   if git diff --cached --quiet; then
     if git diff --quiet; then die "nothing to fold in: you have no changes"; fi
-    die "nothing staged: stage what to fold in (git add -p), or use git rb fix -a for all your changes"
+    die "nothing staged: stage what to fold in (git hunks), or use git rb fix -a for all your changes"
   fi
   fx_staged=(${(f)"$(git diff --cached --name-only)"})
   local tree h s w p a d f i
