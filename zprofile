@@ -16,6 +16,7 @@ elif [[ -x /usr/local/bin/brew ]]; then
 fi
 
 path=("$HOME/bin" $path)      # Personal scripts come first
+path+=("${${(%):-%x}:A:h}/bin") # The dotfiles' own commands, such as git rb
 
 # ==============================================================================
 # 2. EDITOR, PAGER & LOCALE

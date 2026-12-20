@@ -1,0 +1,168 @@
+#!/bin/zsh -f
+# git sw -- switch branches, from a list
+#
+#   git sw            choose from your branches, most recently used first
+#   git sw <branch>   switch to it, as git switch does (git sw - for the last)
+#
+# Each row is a branch: ● the one you're on, how far it is ahead (↑) and
+# behind (↓) its copy on origin, ⚠ when that copy is gone (git cleanup would
+# delete it), and when it last changed. Branches only on origin come last,
+# and become a local branch when chosen. Type to narrow the list; ⏎ switches,
+# and with nothing matching, makes a branch of what you typed.
+
+emulate -L zsh
+setopt extended_glob no_unset pipe_fail
+self=${0:A}
+prog="git sw"
+source ${self:h}/lib/screen.zsh
+
+case ${1-} in
+  -h|--help) sed -n '2,5p' $self | sed 's/^# \{0,1\}//'; exit 0 ;;
+  '') ;;
+  *) exec git switch "$@" ;;
+esac
+[[ -t 0 && -t 1 ]] || die "needs a terminal (or name the branch: git sw <branch>)"
+
+# --- The branches -------------------------------------------------------------------------
+typeset -a b_name b_where b_track b_when b_subj
+typeset -A seen
+load() {
+  local name up track when subj
+  local -A info
+  # local branches: name, upstream, ahead/behind, when, subject
+  while IFS=$'\x1f' read -r name up track when subj; do
+    info[$name]="$up"$'\x1f'"$track"$'\x1f'"$when"$'\x1f'"$subj"
+  done < <(git for-each-ref --sort=-committerdate refs/heads/ \
+             --format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(committerdate:relative)%1f%(contents:subject)')
+
+  # most recently used first: the one you're on, then the reflog's checkouts
+  local -a order=()
+  [[ -n $branch ]] && order+=($branch)
+  local line to
+  for line in ${(f)"$(git reflog show --format=%gs HEAD 2>/dev/null | command grep -m 200 '^checkout: moving from ')"}; do
+    to=${line##* to }
+    (( ${+info[$to]} )) && order+=($to)
+    to=${${line#checkout: moving from }%% to *}
+    (( ${+info[$to]} )) && order+=($to)
+  done
+  order=(${(u)order})
+  # then the rest, newest first (for-each-ref's order)
+  for name in ${(f)"$(git for-each-ref --sort=-committerdate --format='%(refname:short)' refs/heads/)"}; do
+    order+=($name)
+  done
+  order=(${(u)order})
+
+  b_name=() b_where=() b_track=() b_when=() b_subj=() seen=()
+  for name in $order; do
+    local -a f=("${(@ps:\x1f:)info[$name]}")
+    b_name+=("$name") b_where+=(local) b_track+=("${f[2]-}") b_when+=("${f[3]-}") b_subj+=("${f[4]-}")
+    seen[$name]=1
+  done
+  # branches only on origin
+  while IFS=$'\x1f' read -r name when subj; do
+    [[ $name == origin/HEAD || $name == origin ]] && continue
+    (( ${+seen[${name#origin/}]} )) && continue
+    b_name+=("${name#origin/}") b_where+=(origin) b_track+=("") b_when+=("$when") b_subj+=("$subj")
+  done < <(git for-each-ref --sort=-committerdate refs/remotes/origin/ \
+             --format='%(refname:short)%1f%(committerdate:relative)%1f%(contents:subject)')
+}
+
+# The rows that match what's typed (letters in order, any case)
+typeset -a shown
+query="" cur=1 top=1 note=""
+filter() {
+  shown=()
+  local i pat="(#i)*${(j:*:)${(s::)query}}*"
+  [[ -z $query ]] && pat='*'
+  for (( i = 1; i <= ${#b_name}; i++ )); do
+    [[ ${b_name[i]} == ${~pat} ]] && shown+=($i)
+  done
+  (( cur > ${#shown} )) && cur=${#shown}
+  (( cur < 1 )) && cur=1
+}
+
+draw() {
+  local k i line right t
+  screen=$'\e[H'
+  ui_header "Switch branch" "on ${branch:-a detached HEAD} · ${#b_name} branches"
+  ui_avail 10; local n=$REPLY
+  ui_scroll $cur $top $n; top=$REPLY
+  for (( k = top; k < top + n; k++ )); do
+    if (( k > ${#shown} )); then screen+=$'\e[K\n'; continue; fi
+    i=${shown[k]}
+    if [[ ${b_where[i]} == origin ]]; then
+      line="  ${DIM}${b_name[i]}  on origin only"
+    elif [[ ${b_name[i]} == $branch ]]; then
+      line="${B}●${NB} ${B}${b_name[i]}${NB}"
+    else
+      line="  ${b_name[i]}"
+    fi
+    line+="  ${DIM}${b_subj[i]}"
+    right="" t=${b_track[i]}
+    if [[ $t == '[gone]' ]]; then right="${YEL}⚠ gone from origin${FG}  "
+    elif [[ -n $t ]]; then
+      local a=${${(M)t:#*ahead [0-9]##*}:+${${t##*ahead }%%[],]*}} b=${${(M)t:#*behind [0-9]##*}:+${${t##*behind }%%[],]*}}
+      [[ -n $a ]] && right+="${DIM}↑$a${FG} "
+      [[ -n $b ]] && right+="${DIM}↓$b${FG} "
+      [[ -n $right ]] && right+=" "
+    fi
+    right+="${DIM}${b_when[i]}"
+    ui_row $(( k == cur )) "$line" "$right"
+  done
+  ui_rule
+
+  # the current branch's last few commits
+  if (( ${#shown} )); then
+    i=${shown[cur]}
+    local ref=${b_name[i]}; [[ ${b_where[i]} == origin ]] && ref=origin/$ref
+    local l
+    for l in ${(f)"$(git log -3 --format='%h%x1f%s%x1f%cr' $ref -- 2>/dev/null)"}; do
+      local -a p=("${(@ps:\x1f:)l}")
+      ui_line " ${DIM}${p[1]}${FG}  ${p[2]}  ${DIM}${p[3]}"
+    done
+    for (( l = $(git log -3 --format=%h $ref -- 2>/dev/null | command wc -l); l < 3; l++ )); do screen+=$'\e[K\n'; done
+  else
+    ui_line " ${DIM}No branch matches \"$query\""; screen+=$'\e[K\n\e[K\n'
+  fi
+  ui_rule
+
+  if (( ${#shown} )); then ui_keys "↑↓" choose "⏎" switch "type" "to narrow" esc quit
+  else ui_keys "⏎" "make branch \"$query\" here" backspace "change it" esc quit; fi
+  if [[ -n $note ]]; then ui_status note "$note"
+  elif [[ -n $query ]]; then ui_status hint "Narrowed to ${B}${query}${NB}${DIM}: ${#shown} of ${#b_name}"
+  fi
+  ui_show
+}
+
+# --- The screen -------------------------------------------------------------------------------
+load; filter
+go=""
+ui_open draw
+{
+  while :; do
+    draw
+    ui_key || break
+    note=""
+    case $REPLY in
+      esc|quit) break ;;
+      up) (( cur > 1 )) && (( cur-- )) ;;
+      down) (( cur < ${#shown} )) && (( cur++ )) ;;
+      enter)
+        if (( ${#shown} )); then go=${b_name[shown[cur]]}; break
+        elif [[ -n $query ]]; then
+          if git check-ref-format --branch "$query" >/dev/null 2>&1; then go="-c $query"; break
+          else note="\"$query\" can't be a branch name"; fi
+        fi ;;
+      backspace) query=${query[1,-2]}; cur=1; filter ;;
+      $'\x15') query=""; cur=1; filter ;;   # Ctrl-U
+      space|tab|left|right|move-up|move-down) ;;
+      *) [[ $REPLY == [[:print:]] ]] && { query+=$REPLY; cur=1; filter; } ;;
+    esac
+  done
+} always {
+  ui_close
+}
+[[ -n $go ]] || exit 0
+[[ $go == $branch ]] && { print -r -- "You're on $branch already."; exit 0; }
+if [[ $go == '-c '* ]]; then exec git switch -c "${go#-c }"; fi
+exec git switch "$go"

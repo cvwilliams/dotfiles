@@ -1,0 +1,299 @@
+#!/bin/zsh -f
+# git hunks -- stage your changes in parts, on one screen (git add -p, with
+# an overview)
+#
+#   git hunks             every change in the repo
+#   git hunks <path>...   only these files or folders
+#
+# Each part of each changed file is a row: ✔ staged or ○ not yet, with the
+# lines it covers and its + and − counts, and the part itself below. Space
+# stages or unstages a part, a the whole file, s splits everything into the
+# smallest parts, d throws a part away (it asks), c commits what's staged and
+# f folds it into an earlier commit (git rb fix).
+
+emulate -L zsh
+setopt extended_glob no_unset pipe_fail
+self=${0:A}
+prog="git hunks"
+source ${self:h}/lib/screen.zsh
+
+typeset -a paths=()
+small=0
+case ${1-} in
+  -h|--help) sed -n '2,7p' $self | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+[[ $(git rev-parse --is-inside-work-tree 2>/dev/null) == true ]] || die "not in a working tree"
+# The paths are from here; git hunks works from the top of the repo, so
+# make them relative to that (or git would look for them in the wrong place)
+top=$(git rev-parse --show-toplevel) || die "can't find the top of the repo"
+for arg in "$@"; do
+  p=$arg; [[ $p == /* ]] || p=$PWD/$p
+  p=${p:A}
+  if [[ $p == ${top:A} ]]; then paths+=(.)
+  elif [[ $p == ${top:A}/* ]]; then paths+=("${p#${top:A}/}")
+  else die "$arg is outside this repo"; fi
+done
+cd "$top" || die "can't get to the top of the repo"
+
+# --- The parts ------------------------------------------------------------------------
+# One row a part: its side (staged, unstaged or new), file, kind (hunk, or
+# file for a change with no lines to show, such as a binary file), the
+# patch that applies just it, its @@ line, and its + and − counts
+typeset -a h_side h_file h_kind h_patch h_head h_add h_del
+
+# Read one git diff into rows: parse_diff <side> <git diff args...>
+parse_diff() {
+  local side=$1; shift
+  local line file="" head="" hunk="" hh="" a=0 d=0 in_hunk=0 has_hunk=0
+  local -a context=(); (( small )) && context=(-U0)
+  flush_hunk() {
+    if (( in_hunk )); then
+      h_side+=($side) h_file+=("$file") h_kind+=(hunk) h_patch+=("$head$hunk") h_head+=("$hh") h_add+=($a) h_del+=($d)
+    fi
+    hunk="" hh="" a=0 d=0 in_hunk=0
+  }
+  flush_file() {
+    flush_hunk
+    if [[ -n $file ]] && (( ! has_hunk )); then
+      h_side+=($side) h_file+=("$file") h_kind+=(file) h_patch+=("") h_head+=("") h_add+=(0) h_del+=(0)
+    fi
+    file="" head="" has_hunk=0
+  }
+  while IFS= read -r line; do
+    case $line in
+      'diff --git '*)
+        flush_file
+        file=${line#diff --git a/}; file=${file[1,$(( (${#file} - 3) / 2 ))]}
+        head="$line"$'\n' ;;
+      '@@ '*)
+        flush_hunk
+        in_hunk=1 has_hunk=1 hh=$line hunk="$line"$'\n' ;;
+      *)
+        if (( in_hunk )); then
+          hunk+="$line"$'\n'
+          [[ $line == '+'* ]] && (( a++ ))
+          [[ $line == '-'* ]] && (( d++ ))
+        else
+          head+="$line"$'\n'
+          [[ $line == '+++ b/'* ]] && file=${line#+++ b/}
+          [[ $line == 'Binary files '* ]] && has_hunk=0
+        fi ;;
+    esac
+  done < <(git -c core.quotePath=false diff --no-color --no-ext-diff --no-renames $context "$@" -- $paths 2>/dev/null)
+  flush_file
+}
+
+load() {
+  h_side=() h_file=() h_kind=() h_patch=() h_head=() h_add=() h_del=()
+  parse_diff staged --cached
+  parse_diff unstaged
+  local f
+  for f in ${(f)"$(git -c core.quotePath=false ls-files --others --exclude-standard -- $paths)"}; do
+    h_side+=(new) h_file+=("$f") h_kind+=(file) h_patch+=("") h_head+=("") h_add+=(0) h_del+=(0)
+  done
+  # files in name order, new ones last (as git status does); in each, staged parts first
+  local -a order; local i rank
+  for (( i = 1; i <= ${#h_file}; i++ )); do
+    rank=1; [[ ${h_side[i]} == unstaged ]] && rank=2
+    [[ ${h_side[i]} == new ]] && rank=3
+    order+="$(( rank == 3 ))"$'\x1f'"${h_file[i]}"$'\x1f'"$rank"$'\x1f'"$(( 100000 + i ))"
+  done
+  local -a idx=(${${(o)order}##*$'\x1f'})
+  local -a s f k p hd ad dl
+  for i in $idx; do
+    i=$(( i - 100000 ))
+    s+=(${h_side[i]}) f+=("${h_file[i]}") k+=(${h_kind[i]}) p+=("${h_patch[i]}") hd+=("${h_head[i]}") ad+=(${h_add[i]}) dl+=(${h_del[i]})
+  done
+  h_side=($s) h_file=("${f[@]}") h_kind=($k) h_patch=("${p[@]}") h_head=("${hd[@]}") h_add=($ad) h_del=($dl)
+}
+
+# The lines a part covers, from its @@ line: "lines 12–18", "line 4"
+lines_of() {   # lines_of <i> -> REPLY
+  local hh=${h_head[$1]} side=${h_side[$1]} r start n
+  REPLY=""
+  [[ -n $hh ]] || return
+  r=${${hh#@@ -* +}%% *}            # the new side: start[,count]
+  start=${r%%,*} n=1; [[ $r == *,* ]] && n=${r#*,}
+  if (( n == 0 )); then REPLY="after line $start"   # lines only removed
+  elif (( n == 1 )); then REPLY="line $start"
+  else REPLY="lines $start–$(( start + n - 1 ))"; fi
+}
+
+# --- Doing things ---------------------------------------------------------------------------
+note="" ask="" cur=1 top=1
+apply() {   # apply <i> <git apply args...>
+  local i=$1; shift
+  local out
+  local -a zero=(); (( small )) && zero=(--unidiff-zero)
+  out=$(print -rn -- "${h_patch[i]}" | git apply $zero "$@" - 2>&1) \
+    || { note="Couldn't do that: ${${(f)out}[1]-git refused}"; return 1; }
+}
+toggle() {   # stage or unstage the current part
+  local i=$cur f=${h_file[cur]}
+  case ${h_side[i]}:${h_kind[i]} in
+    unstaged:hunk) apply $i --cached ;;
+    staged:hunk)   apply $i --cached -R ;;
+    unstaged:file|new:file) git --literal-pathspecs add -- $f 2>/dev/null || note="Couldn't stage $f" ;;
+    staged:file)   git --literal-pathspecs restore --staged -- $f 2>/dev/null || note="Couldn't unstage $f" ;;
+  esac
+}
+toggle_file() {   # all of the current file, one way: staged if any of it isn't
+  local f=${h_file[cur]} i any=0
+  for (( i = 1; i <= ${#h_file}; i++ )); do
+    [[ ${h_file[i]} == $f && ${h_side[i]} != staged ]] && any=1
+  done
+  if (( any )); then git --literal-pathspecs add -- $f 2>/dev/null || note="Couldn't stage $f"
+  else git --literal-pathspecs restore --staged -- $f 2>/dev/null || note="Couldn't unstage $f"; fi
+}
+discard() {   # throw away the current part's changes (it has asked)
+  apply $cur -R && note=""
+}
+
+# After a change, stay on the same file and side, at the part that's now
+# where the changed one was (the next one): <file> <side> <nth of them>
+group() { [[ $1 == staged ]] && REPLY=staged || REPLY=not; }   # new counts as not staged
+keep_place() {
+  local f=$1 side=$2 nth=$3 i n=0 first=0
+  group $side; side=$REPLY
+  load
+  for (( i = 1; i <= ${#h_file}; i++ )); do
+    group ${h_side[i]}; [[ $REPLY == $side ]] || continue
+    (( first )) || first=$i
+    if [[ ${h_file[i]} == $f ]]; then (( n++ )); (( n == nth )) && { cur=$i; return; }; fi
+    [[ ${h_file[i]} > $f ]] && { cur=$i; return; }
+  done
+  (( first )) && cur=$first
+  (( cur > ${#h_file} )) && cur=${#h_file}
+  (( cur < 1 )) && cur=1
+}
+place() {   # -> the current row's file, side and which of them it is
+  local i n=0
+  local mine; group ${h_side[cur]}; mine=$REPLY
+  for (( i = 1; i <= cur; i++ )); do
+    group ${h_side[i]}
+    [[ ${h_file[i]} == ${h_file[cur]} && $REPLY == $mine ]] && (( n++ ))
+  done
+  reply=(${h_file[cur]} ${h_side[cur]} $n)
+}
+
+# --- Drawing ------------------------------------------------------------------------------------
+totals() {   # totals <side...> -> REPLY: "2 files +5 −1"
+  local i a=0 d=0; local -A fs; local -a want=($@)
+  for (( i = 1; i <= ${#h_file}; i++ )); do
+    (( ${want[(Ie)${h_side[i]}]} )) || continue
+    fs[${h_file[i]}]=1; (( a += h_add[i], d += h_del[i] ))
+  done
+  local n=${#fs}
+  REPLY="$n file${${n:#1}:+s} ${GRN}+$a${FG} ${RED}−$d${FG}"
+  (( n )) || REPLY="nothing"
+}
+
+draw() {
+  local i n=${#h_file} staged=0 line right mark list prev
+  for (( i = 1; i <= n; i++ )); do [[ ${h_side[i]} == staged ]] && (( staged++ )); done
+  screen=$'\e[H'
+  ui_header "Stage your changes" "$staged of $n part${${n:#1}:+s} staged · ${branch:-HEAD}${${small:#0}:+ · smaller parts}"
+
+  # the list: about half the screen, the part itself below
+  list=$(( (rows - 8) / 2 )); (( list > n )) && list=$n; (( list < 3 )) && list=3
+  ui_scroll $cur $top $list; top=$REPLY
+  for (( i = top; i < top + list; i++ )); do
+    if (( i > n )); then screen+=$'\e[K\n'; continue; fi
+    case ${h_side[i]} in
+      staged) mark="${GRN}✔${FG}" ;;
+      *) mark="${DIM}○${FG}" ;;
+    esac
+    line="$mark ${h_file[i]}"
+    case ${h_side[i]}:${h_kind[i]} in
+      new:*) line+="  ${DIM}new file, not tracked yet" ;;
+      *:file) line+="  ${DIM}the whole file (no lines to show)" ;;
+      *) lines_of $i; line+="  ${DIM}$REPLY${FG}"
+         [[ ${h_head[i]} == '@@ '*' @@ '?* ]] && line+="  ${${h_head[i]}#@@ *@@ }" ;;
+    esac
+    right=""
+    [[ ${h_kind[i]} == hunk ]] && right="${GRN}+${h_add[i]}${FG} ${RED}−${h_del[i]}"
+    ui_row $(( i == cur )) "$line" "$right"
+  done
+  ui_rule
+
+  totals staged; local st=$REPLY; totals unstaged new
+  ui_line " ${DIM}Staged:${FG} $st   ${DIM}Not staged:${FG} $REPLY"
+
+  # the current part
+  local room=$(( rows - 8 - list )) shown=0
+  if (( n == 0 )); then
+    ui_line " ${DIM}No changes to stage"; shown=1
+  elif [[ ${h_kind[cur]} == hunk ]]; then
+    local l; local -a body=("${(@f)h_patch[cur]}")
+    body=("${(@)body[(r)@@*,-1]}")
+    for l in $body[2,-1]; do
+      (( shown >= room - 1 && ${#body} - 1 > room )) && { ui_line " ${DIM}… $(( ${#body} - 1 - shown )) more lines"; (( shown++ )); break; }
+      diffline "$l"; ui_line " $REPLY"; (( shown++ ))
+      (( shown >= room )) && break
+    done
+  elif [[ ${h_side[cur]} == new && -f ${h_file[cur]} ]] && command grep -Iq . -- ${h_file[cur]} 2>/dev/null; then
+    local l
+    for l in "${(@f)$(command head -n $room -- ${h_file[cur]})}"; do ui_line " ${GRN}+$l"; (( shown++ )); done
+  elif [[ ${h_side[cur]} == new ]]; then
+    ui_line " ${DIM}${h_file[cur]}: a new binary file"; shown=1
+  else
+    ui_line " ${DIM}${h_file[cur]}: $(git --literal-pathspecs diff --stat ${${h_side[cur]:#unstaged}:+--cached} -- ${h_file[cur]} 2>/dev/null | command head -1 | command sed 's/^ *//')"
+    shown=1
+  fi
+  for (( ; shown < room; shown++ )); do screen+=$'\e[K\n'; done
+  ui_rule
+
+  local -a keys=(space "stage/unstage" a "whole file" s "${${small:#1}:+smaller}${${small:#0}:+bigger}" d "throw away")
+  (( staged )) && keys+=(c commit f "fold in")
+  keys+=(q quit)
+  ui_keys $keys
+  if [[ -n $ask ]]; then ui_status ask "$ask"
+  elif [[ -n $note ]]; then ui_status note "$note"
+  elif (( n && staged == n )); then ui_status ok "Everything's staged: c commits it"
+  fi
+  ui_show
+}
+
+# --- The screen -------------------------------------------------------------------------------
+load
+(( ${#h_file} )) || { print -r -- "Nothing to stage: no changes${paths:+ in ${(j:, :)paths}}."; exit 0; }
+[[ -t 0 && -t 1 ]] || die "needs a terminal (to stage by hand: git add -p)"
+then=""
+ui_open draw
+{
+  while :; do
+    draw
+    ui_key || break
+    if [[ -n $ask ]]; then
+      ask=""
+      if [[ $REPLY == y ]]; then place; discard; keep_place $reply; fi
+      continue
+    fi
+    note=""
+    case $REPLY in
+      q|esc|quit) break ;;
+      up) (( cur > 1 )) && (( cur-- )) ;;
+      down) (( cur < ${#h_file} )) && (( cur++ )) ;;
+      space|enter) place; toggle; keep_place $reply ;;
+      a) place; toggle_file; keep_place $reply ;;
+      s) small=$(( ! small )); place; keep_place ${reply[1]} ${reply[2]} 1 ;;
+      d)
+        case ${h_side[cur]}:${h_kind[cur]} in
+          unstaged:hunk) ask="Throw away this part of ${h_file[cur]}? It can't be undone. y to throw it away, any other key to keep it" ;;
+          staged:*) note="That part is staged: unstage it first (space) to throw it away" ;;
+          new:*) note="${h_file[cur]} isn't tracked: delete it yourself if you don't want it" ;;
+          *) note="Only parts with lines can be thrown away here" ;;
+        esac ;;
+      c|f)
+        if git diff --cached --quiet; then note="Nothing staged yet: space stages a part"
+        else then=$REPLY; break; fi ;;
+    esac
+  done
+} always {
+  ui_close
+}
+case $then in
+  c) exec git commit ;;
+  f) exec ${self:h}/git-rb fix ;;
+esac
+exit 0

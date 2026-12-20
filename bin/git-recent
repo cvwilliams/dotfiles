@@ -1,0 +1,17 @@
+#!/bin/bash
+# git recent -- your branches, most recently used first, with when and the
+# last commit message
+#
+#   git recent        the 15 most recent
+#   git recent <n>    the n most recent
+set -u
+
+case "${1-}" in
+  -h|--help) sed -n '5,6p' "$0" | sed 's/^# *//'; exit 0 ;;
+  '') count=15 ;;
+  *[!0-9]*) echo 'usage: git recent [<count>]' >&2; exit 2 ;;
+  *) count=$1 ;;
+esac
+
+exec git for-each-ref --sort=-committerdate --count="$count" refs/heads/ \
+  --format='%(HEAD) %(color:yellow)%(align:30)%(refname:short)%(end)%(color:reset) %(color:green)%(align:16)%(committerdate:relative)%(end)%(color:reset) %(contents:subject)'

@@ -420,29 +420,97 @@ eject things show what they'll do and ask first (`-y` skips the question), and
   `history G docker` or `cat notes.txt C`
 
 **Login environment** (`zprofile`)
-- `PATH` with `~/bin` first, duplicates removed, and Homebrew set up if installed
+- `PATH` with `~/bin` first, duplicates removed, and Homebrew set up if installed;
+  the repo's own `bin` (for `git rb`) comes last
 - Vim as `EDITOR`/`VISUAL`, and as the man page viewer (`MANPAGER`)
 - Friendlier `less` defaults: smart-case search, colors, exits on short output
 - `ls` colors (`LSCOLORS`): bold blue folders, magenta links, green executables
 - Loads `~/.zprofile.local` for machine-specific tool integrations
 
-**git** (`gitconfig`, `gitignore_global`)
+**git** (`gitconfig`, `gitignore_global`, `bin/`)
 - `main` as the default branch, vim as the editor
 - Safer defaults: fast-forward-only pulls, auto-pruned remote branches, first
   push of a new branch sets up tracking automatically
 - Faster `git status` in big repos (`core.untrackedCache`)
 - Easier-to-read diffs and conflicts: histogram diffs, moved lines highlighted,
-  `zdiff3` conflict markers, remembered conflict resolutions (`rerere`)
+  `zdiff3` conflict markers, remembered conflict resolutions (`rerere`, staged
+  for you to check)
+- Easier rebases: local changes are stashed around them, `fixup!` commits fold
+  into the commit they fix, and branches stacked on the one you rebase move
+  with it
 - Aliases: `git st`, `git lg` (graph log), `git last`, `git undo` (undo last
   commit, keep changes), `git amend`, `git unstage`, `git discard`,
   `git branches`, `git aliases`
 - `git recent`: your branches, most recently used first, with when and the last
-  commit message
+  commit message (the 15 most recent, or `git recent <n>`)
 - `git cleanup`: deletes local branches already merged into `main`, including
   ones merged with GitHub's "Squash and merge". It fetches first, lists what it
   found and asks (`-y` to skip asking, `-n` to only list), never touches `main`
   or the branch you're on, and prints each deleted branch's commit so it can be
   restored
+- `git rb`: rebase with a plan you can see first. It lists your branch's
+  commits on one screen, where you choose for each to keep it, fold it into
+  the one above, reword it, stop there to change it, or drop it, and move
+  commits up and down (Shift with ↑ or ↓). Before anything runs it tries the
+  plan in memory and marks the commits that will stop with a conflict. Enter
+  starts a normal `git rebase -i` with that plan, then offers to undo or push.
+  - `git rb` rebases onto the latest `main` (it fetches first), `git rb <branch>`
+    onto another branch, and `git rb -i` only tidies your own commits
+  - `git rb fix` folds your staged changes into one of the branch's commits,
+    with no editor: it lists the commits newest first, marks the ones that
+    changed the files you've staged (`✎`) and starts on the newest of them,
+    and says before you choose whether the fold will stop with a conflict.
+    `-a` folds in all your changes; `git rb fix <commit>` skips the list
+  - `git rb undo` puts the branch back as it was before its last rebase, and
+    won't if the branch has changed since. After `git rb fix`, your changes
+    are staged again
+  - When a rebase stops on a conflict, it opens the conflict screen: the
+    steps done and to come, each conflicted file and how many conflicts it has
+    left, and the first one side by side (main's version and this commit's,
+    and which commit on main changed it). ⏎ opens the file in your editor at
+    the conflict, `m` and `y` take one side, `s` skips the commit and `a` gives
+    up the rebase (both ask first). `c` adds the files and continues, and
+    carries on to the next conflict. It never says "ours" and "theirs",
+    which a rebase swaps. Run `git rb` during any paused rebase to come back
+    to it, even one started with plain git; with no terminal, it prints where
+    things are instead
+  - It's also what every `git rebase -i` opens, in place of a text file
+    (`sequence.editor`), including `--autosquash` and `git rebase --edit-todo`.
+    There, `q` cancels the rebase (or, part-way, leaves the rest as it was),
+    and `e` opens the plan so far as text in git's own editor. Git's editor
+    opens as before for a list the screen can't show (`--exec`,
+    `--rebase-merges`, squash), when there's no terminal, and where `git rb`
+    isn't on `PATH`. For the old way once:
+    `git -c sequence.editor=vim rebase -i …`
+  - Colors follow your theme, and each state also has a symbol or word
+    (`⚠ stops`, `↳ fold`, `✘`, `✔`), so `NO_COLOR` loses nothing
+- `git resolve`: the same conflict screen for whatever stopped with
+  conflicts: a merge, cherry-pick, revert or stash as well as a rebase. The
+  sides are named for what they are (`main's version` and `feature's version`
+  for a merge, `This commit`, `Undoing it`, `The stash`). `c` commits the
+  merge or continues the cherry-pick or revert; for a stash it leaves the
+  changes in your files, unstaged, and keeps the stash, as git does
+- `git hunks`: stage your changes in parts (`git add -p`, on one screen).
+  Every part of every changed file is a row, `✔` staged or `○` not yet, with
+  its lines and counts, and the part itself below. Space stages or unstages
+  it, `a` the whole file (new files too), `s` splits everything into the
+  smallest parts git can, `d` throws a part away (it asks), then `c` commits
+  or `f` folds it all into an earlier commit (`git rb fix`).
+  `git hunks <path>…` looks at only those files
+- `git sw`: switch branches from a list, most recently used first, with how
+  far each is ahead (`↑`) or behind (`↓`) origin, `⚠ gone from origin` for
+  ones `git cleanup` would delete, and branches only on origin last. Type to
+  narrow it; ⏎ switches, or with nothing matching, makes a branch of what you
+  typed. `git sw <branch>` and `git sw -` work as `git switch` does
+- `git stashes`: your stashes on one screen, with the files each changes.
+  `a` applies one (it stays), `p` pops it, `d` drops it (it asks), `v` shows
+  the whole diff, and `s` stashes your changes (untracked files too) with a
+  message. One that conflicts opens the conflict screen
+- These screens share one look (`bin/lib/screen.zsh`): a header, the list with
+  the current row barred as in `pick`, details, then the keys. ↑↓ (or Ctrl-P
+  and Ctrl-N) move, ⏎ does the main thing, `q` or Esc leaves, and a key that
+  throws work away asks first. Colors mean the same everywhere: green done or
+  added, red lost or in conflict, yellow coming or a question, dim for context
 - A global ignore list for macOS clutter, Vim swap files and `.env` files
 - Your name and email stay in `~/.gitconfig.local`, outside the repo
 
@@ -629,7 +697,15 @@ status, the as-you-type highlighter colors 20 sample command lines correctly,
 every part of the prompt shows the right thing (git states, stashes, rebase
 progress, repo-relative folders, signal names, shell level, notifications, and
 the transient prompt in a real interactive shell), a mistyped command is offered its fix in plain words and never an internal `_` function, `git cleanup` removes normally merged
-and squash-merged branches but keeps unmerged ones, `pick` and `emily` choose
+and squash-merged branches but keeps unmerged ones, `git rb` follows a plan of
+folds, drops, rewords, moves and stops (keeping stacked branches with their
+commits), folds staged changes into an earlier commit (`git rb fix`), predicts conflicts, settles them on the conflict screen (taking
+a side, fixing in the editor, skipping, giving up), and undoes, and plain
+`git rebase -i` opens it (or git's own editor, when it can't show the list),
+`git resolve` settles merge, cherry-pick, revert and stash conflicts,
+`git hunks` stages, unstages, splits and throws away parts and commits,
+`git sw` orders, narrows, switches and makes branches (and ones only on
+origin), `git stashes` stashes, applies, pops and drops (asking first), `pick` and `emily` choose
 and fill in commands correctly when keys are typed into a real terminal, every
 toolbox tool does its job on generated sample files (movies with and without
 sound, a tone, images, documents and a disk image to eject), checking what it

@@ -11,11 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Every tracked .sh file, so new scripts are linted automatically
+      # Every tracked .sh file, and the Bash commands in bin/ (which have no
+      # .sh, to be run as git cleanup and so on), so new ones are linted too
       - name: Lint shell scripts
         run: |
-          git ls-files '*.sh'
-          git ls-files -z '*.sh' | xargs -0 shellcheck
+          { git ls-files '*.sh'; git grep -lI '^#!/bin/bash' -- bin/; }
+          { git ls-files -z '*.sh'; git grep -lzI '^#!/bin/bash' -- bin/; } | xargs -0 shellcheck
 
   macos:
     name: Install and start up on macOS

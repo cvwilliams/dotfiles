@@ -1,0 +1,153 @@
+#!/bin/zsh -f
+# git stashes -- your stashes on one screen: see what's in each, bring one
+# back, or put your changes away
+#
+#   git stashes       the list (git stash list, with no terminal)
+#
+# Each row is a stash: its message, the branch it was made on, and when.
+# Below it, the files it changes. a applies it (it stays), p pops it (brings
+# it back and drops it), d drops it (it asks), v shows the whole thing, and s
+# stashes your changes, asking for a message. If bringing one back hits a
+# conflict, the conflict screen opens to settle it.
+
+emulate -L zsh
+setopt extended_glob no_unset pipe_fail
+self=${0:A}
+prog="git stashes"
+source ${self:h}/lib/screen.zsh
+source ${self:h}/lib/conflicts.zsh
+
+case ${1-} in
+  -h|--help) sed -n '2,6p' $self | sed 's/^# \{0,1\}//'; exit 0 ;;
+  '') ;;
+  *) print -r -- "usage: git stashes" >&2; exit 2 ;;
+esac
+[[ -t 0 && -t 1 ]] || exec git stash list
+
+typeset -a s_ref s_msg s_on s_when
+load() {
+  s_ref=() s_msg=() s_on=() s_when=()
+  local ref subj when msg on
+  while IFS=$'\x1f' read -r ref subj when; do
+    # "On main: message" or "WIP on main: 1a2b3c4 subject"
+    on=${${subj#WIP }#On }; on=${on%%:*}
+    msg=${subj#*: }
+    [[ $subj == WIP* ]] && msg="${DIM}work in progress on${FG} ${msg#* }"
+    s_ref+=("$ref") s_msg+=("$msg") s_on+=("$on") s_when+=("$when")
+  done < <(git stash list --format='%gd%x1f%gs%x1f%cr' 2>/dev/null)
+  (( cur > ${#s_ref} )) && cur=${#s_ref}
+  (( cur < 1 )) && cur=1
+}
+
+cur=1 top=1 note="" ask="" done_msg="" then_resolve=0
+changes() { ! git diff --quiet || ! git diff --cached --quiet || [[ -n $(git ls-files --others --exclude-standard) ]]; }
+
+draw() {
+  local i n=${#s_ref}
+  screen=$'\e[H'
+  ui_header "Stashes" "$n stash${${n:#1}:+es} · on ${branch:-HEAD}"
+  ui_avail 12; local avail=$REPLY list=$(( n < 1 ? 1 : n ))
+  (( list > avail / 2 + 1 )) && list=$(( avail / 2 + 1 ))
+  (( list > n && n )) && list=$n
+  ui_scroll $cur $top $list; top=$REPLY
+  if (( n == 0 )); then
+    ui_line "   ${DIM}No stashes: s puts your changes away for later"
+  fi
+  for (( i = top; n && i < top + list; i++ )); do
+    if (( i > n )); then screen+=$'\e[K\n'; continue; fi
+    ui_row $(( i == cur )) "${s_msg[i]}" "${CYN}${s_on[i]}${FG}  ${DIM}${s_when[i]}"
+  done
+  ui_rule
+
+  # what the current one changes
+  local room=$(( avail - list )) shown=0 l
+  if (( n )); then
+    ui_line " ${DIM}${s_ref[cur]}${FG}  $(git stash show --format= --shortstat ${s_ref[cur]} 2>/dev/null | command sed 's/^ *//')"
+    (( shown++ ))
+    for l in ${(f)"$(git stash show --numstat --include-untracked ${s_ref[cur]} 2>/dev/null || git stash show --numstat ${s_ref[cur]})"}; do
+      (( shown >= room )) && break
+      print -r -- "$l" | numstat; ui_line "   $REPLY"; (( shown++ ))
+    done
+  fi
+  for (( ; shown < room; shown++ )); do screen+=$'\e[K\n'; done
+  ui_rule
+
+  local -a keys=()
+  (( n )) && keys+=(a apply p pop d drop v view)
+  keys+=(s "stash your changes" q quit)
+  ui_keys $keys
+  if [[ -n $ask ]]; then ui_status ask "$ask"
+  elif [[ -n $note ]]; then ui_status note "$note"
+  elif [[ -n $done_msg ]]; then ui_status ok "$done_msg"
+  fi
+  ui_show
+}
+
+# Bring a stash back: bring <apply|pop>
+bring() {
+  local how=$1 ref=${s_ref[cur]} out ok=0 before
+  before=$(git status --porcelain 2>/dev/null)
+  # keep what was staged staged, if that works; otherwise (if that changed
+  # nothing) just bring it back
+  if out=$(git stash $how --index $ref 2>&1); then ok=1
+  elif ! has_conflicts && [[ $(git status --porcelain 2>/dev/null) == "$before" ]] \
+       && out=$(git stash $how $ref 2>&1); then ok=1; fi
+  if (( ok )); then
+    done_msg="${how:s/apply/Applied/:s/pop/Popped/} $ref"
+    [[ $how == apply ]] && done_msg+="; it's still here"
+    load; return
+  fi
+  if has_conflicts; then then_resolve=1; return; fi
+  local -a errs=(${(M)${(@f)out}:#error:*}) lines=(${(@f)out}) exists=(${(M)${(@f)out}:#* already exists, no checkout})
+  note="Couldn't $how it: ${${errs[1]:-${lines[1]:-git refused}}#error: }"
+  (( ${#exists} )) && note="Couldn't $how it: ${exists[1]%, no checkout}"   # the file in the way
+  # git can bring back some of it before failing
+  [[ $(git status --porcelain 2>/dev/null) != "$before" ]] && note+="; some of it came back"
+}
+
+load
+ui_open draw
+{
+  while :; do
+    draw
+    ui_key || break
+    if [[ -n $ask ]]; then
+      ask=""
+      if [[ $REPLY == y ]]; then
+        ref=${s_ref[cur]}
+        git stash drop --quiet $ref 2>/dev/null && done_msg="Dropped $ref" || note="Couldn't drop $ref"
+        load
+      fi
+      continue
+    fi
+    note="" done_msg=""
+    case $REPLY in
+      q|esc|quit) break ;;
+      up) (( cur > 1 )) && (( cur-- )) ;;
+      down) (( cur < ${#s_ref} )) && (( cur++ )) ;;
+      a|enter) (( ${#s_ref} )) && bring apply ;;
+      p) (( ${#s_ref} )) && bring pop ;;
+      d) (( ${#s_ref} )) && ask="Drop ${s_ref[cur]} (\"${s_msg[cur]//$'\e['[0-9;]#m}\")? It can't be undone. y to drop it, any other key to keep it" ;;
+      v) (( ${#s_ref} )) || continue
+         ui_cook; git -c color.ui=auto stash show -p --include-untracked ${s_ref[cur]} 2>/dev/null \
+           || git -c color.ui=auto stash show -p ${s_ref[cur]}; ui_raw ;;
+      s)
+        if ! changes; then note="Nothing to stash: no changes"; continue; fi
+        m=""
+        if ui_prompt "Message for the stash:" m; then
+          m=${m##[[:space:]]#}; m=${m%%[[:space:]]#}
+          if git stash push --quiet --include-untracked ${m:+-m "$m"} 2>/dev/null; then
+            done_msg="Stashed your changes"; cur=1; load
+          else note="Couldn't stash your changes"; fi
+        fi ;;
+    esac
+    (( then_resolve )) && break
+  done
+} always {
+  ui_close
+}
+if (( then_resolve )); then
+  print -r -- "${YEL}⚠${FG} Bringing back the stash hit a conflict${R}"
+  conflict_screen
+fi
+exit 0

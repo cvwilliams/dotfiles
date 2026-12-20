@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# tests/git-aliases.sh -- checks the `git cleanup` and `git recent` aliases
+# tests/git-aliases.sh -- checks `git cleanup` and `git recent` (bin/)
 #
 # Run with HOME set to a throwaway folder where install.sh has linked
 # gitconfig (tests/smoke.sh does this). Exits non-zero on any failure.
 set -euo pipefail
+# The commands are in the repo's bin/, which zprofile puts on PATH
+PATH="$(cd "$(dirname "$0")/.." && pwd)/bin:$PATH"
 
 export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
@@ -68,5 +70,7 @@ GIT_COMMITTER_DATE="2099-01-01T00:00:00" q commit --allow-empty -m newest
 out=$(git recent)
 [[ "$(head -1 <<<"$out")" == *current* ]] || fail "git recent first line: $(head -1 <<<"$out")"
 [[ "$out" == *unmerged* && "$out" == *main* ]] || fail "git recent missing branches: $out"
+[[ "$(git recent 1 | wc -l | tr -d ' ')" == 1 ]] || fail "git recent 1 didn't list one branch: $(git recent 1)"
+git recent x >/dev/null 2>&1 && fail "git recent x was accepted"
 
 [[ $failures -eq 0 ]]
