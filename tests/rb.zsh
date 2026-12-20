@@ -106,7 +106,7 @@ has "main's side" "main's version  function handleSubmit() {}" "$screen"
 has "this commit's side" "This commit     function submit() { check() }" "$screen"
 has "where main changed it" 'main changed it in "Rename submit"' "$screen"
 has "continue waits" "c continue, once form.js is resolved" "$screen"
-has "quitting leaves it paused" "Run git rb again to come back to this screen" "$screen"
+has "quitting leaves it paused" "Run git resolve (or git rb) again to come back to this screen" "$screen"
 [[ $raw == *$'\e[31m✘'* ]] || fail "colors" "the conflicted file isn't red"
 out=$(git rb </dev/null 2>&1)
 has "no terminal: the plain summary" "conflicts in: form.js" "$out"

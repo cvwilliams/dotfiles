@@ -65,9 +65,13 @@ zstyle ':completion:*' menu select
 zstyle ':completion:*:*:*:*:descriptions' format '%F{green}-- %d --%f'
 zstyle ':completion:*:*:*:*:warnings' format '%F{red}-- No matches found --%f'
 zstyle ':completion:*:default' list-colors ''   # Default file-type colors (macOS ls doesn't set LS_COLORS)
-# git rb, git cleanup and git recent (bin/) among git's commands, completing branches and its words
+# The git commands in bin/ among git's own, completing branches and their words
 zstyle ':completion:*:*:git:*' user-commands \
   'rb:rebase with a plan you can see first' \
+  'hunks:stage your changes in parts, on one screen' \
+  'sw:switch branches, from a list' \
+  'stashes:your stashes on one screen' \
+  'resolve:settle conflicts from a merge, rebase, cherry-pick or stash' \
   'cleanup:delete local branches already merged into main' \
   'recent:your branches, most recently used first'
 _git-rb() {
@@ -75,6 +79,8 @@ _git-rb() {
     'words:action:((fix\:"fold your staged changes into one of the branch'"'"'s commits" undo\:"put the branch back as it was before the last rebase" -i\:"tidy this branch'"'"'s own commits"))' \
     'branches:branch:__git_branch_names'
 }
+_git-sw() { _alternative 'branches:branch:__git_branch_names' 'last:last branch:((-\:"the branch you were on before"))'; }
+_git-hunks() { _files; }
 
 # ==============================================================================
 # 3. MINIMALIST SINGLE-LINE PROMPT & TIMER

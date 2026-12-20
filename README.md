@@ -484,6 +484,33 @@ eject things show what they'll do and ask first (`-y` skips the question), and
     `git -c sequence.editor=vim rebase -i …`
   - Colors follow your theme, and each state also has a symbol or word
     (`⚠ stops`, `↳ fold`, `✘`, `✔`), so `NO_COLOR` loses nothing
+- `git resolve`: the same conflict screen for whatever stopped with
+  conflicts: a merge, cherry-pick, revert or stash as well as a rebase. The
+  sides are named for what they are (`main's version` and `feature's version`
+  for a merge, `This commit`, `Undoing it`, `The stash`). `c` commits the
+  merge or continues the cherry-pick or revert; for a stash it leaves the
+  changes in your files, unstaged, and keeps the stash, as git does
+- `git hunks`: stage your changes in parts (`git add -p`, on one screen).
+  Every part of every changed file is a row, `✔` staged or `○` not yet, with
+  its lines and counts, and the part itself below. Space stages or unstages
+  it, `a` the whole file (new files too), `s` splits everything into the
+  smallest parts git can, `d` throws a part away (it asks), then `c` commits
+  or `f` folds it all into an earlier commit (`git rb fix`).
+  `git hunks <path>…` looks at only those files
+- `git sw`: switch branches from a list, most recently used first, with how
+  far each is ahead (`↑`) or behind (`↓`) origin, `⚠ gone from origin` for
+  ones `git cleanup` would delete, and branches only on origin last. Type to
+  narrow it; ⏎ switches, or with nothing matching, makes a branch of what you
+  typed. `git sw <branch>` and `git sw -` work as `git switch` does
+- `git stashes`: your stashes on one screen, with the files each changes.
+  `a` applies one (it stays), `p` pops it, `d` drops it (it asks), `v` shows
+  the whole diff, and `s` stashes your changes (untracked files too) with a
+  message. One that conflicts opens the conflict screen
+- These screens share one look (`bin/lib/screen.zsh`): a header, the list with
+  the current row barred as in `pick`, details, then the keys. ↑↓ (or Ctrl-P
+  and Ctrl-N) move, ⏎ does the main thing, `q` or Esc leaves, and a key that
+  throws work away asks first. Colors mean the same everywhere: green done or
+  added, red lost or in conflict, yellow coming or a question, dim for context
 - A global ignore list for macOS clutter, Vim swap files and `.env` files
 - Your name and email stay in `~/.gitconfig.local`, outside the repo
 
@@ -674,7 +701,11 @@ and squash-merged branches but keeps unmerged ones, `git rb` follows a plan of
 folds, drops, rewords, moves and stops (keeping stacked branches with their
 commits), folds staged changes into an earlier commit (`git rb fix`), predicts conflicts, settles them on the conflict screen (taking
 a side, fixing in the editor, skipping, giving up), and undoes, and plain
-`git rebase -i` opens it (or git's own editor, when it can't show the list), `pick` and `emily` choose
+`git rebase -i` opens it (or git's own editor, when it can't show the list),
+`git resolve` settles merge, cherry-pick, revert and stash conflicts,
+`git hunks` stages, unstages, splits and throws away parts and commits,
+`git sw` orders, narrows, switches and makes branches (and ones only on
+origin), `git stashes` stashes, applies, pops and drops (asking first), `pick` and `emily` choose
 and fill in commands correctly when keys are typed into a real terminal, every
 toolbox tool does its job on generated sample files (movies with and without
 sound, a tone, images, documents and a disk image to eject), checking what it

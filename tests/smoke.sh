@@ -19,7 +19,9 @@ fail() { echo "FAIL  $*" >&2; exit 1; }
 zsh -n "$REPO/zshrc" || fail "zshrc has a syntax error"
 zsh -n "$REPO/zprofile" || fail "zprofile has a syntax error"
 zsh -n "$REPO/aliases.zsh" || fail "aliases.zsh has a syntax error"
-zsh -n "$REPO/bin/git-rb" || fail "bin/git-rb has a syntax error"
+for f in git-rb git-resolve git-hunks git-sw git-stashes lib/screen.zsh lib/conflicts.zsh; do
+  zsh -n "$REPO/bin/$f" || fail "bin/$f has a syntax error"
+done
 bash -n "$REPO/bin/git-cleanup" || fail "bin/git-cleanup has a syntax error"
 bash -n "$REPO/bin/git-recent" || fail "bin/git-recent has a syntax error"
 zsh -n "$REPO/functions.zsh" || fail "functions.zsh has a syntax error"
@@ -159,6 +161,11 @@ pass "line-editor keys"
 out="$(HOME="$TEST_HOME" zsh -f "$REPO/tests/rb.zsh" "$TEST_HOME/rb" 2>&1)" || fail "git rb:
 $out"
 pass "git rb"
+
+# git resolve, git hunks, git sw and git stashes, typed into a real terminal (tests/git-screens.zsh)
+out="$(HOME="$TEST_HOME" zsh -f "$REPO/tests/git-screens.zsh" "$TEST_HOME/screens" 2>&1)" || fail "git screens:
+$out"
+pass "git resolve, hunks, sw and stashes"
 
 # Option as Meta: the waiting list and job, with a pretend Terminal (tests/option-as-meta.sh)
 out="$(bash "$REPO/tests/option-as-meta.sh" 2>&1)" || fail "option-as-meta.sh:

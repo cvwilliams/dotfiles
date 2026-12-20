@@ -18,6 +18,18 @@ git cleanup
 # Your branches, most recent first
 git recent
 
+# Switch branches, from a list
+git sw
+
+# Stage your changes in parts, on one screen
+git hunks
+
+# Your stashes: apply, pop, drop or make one
+git stashes
+
+# Settle conflicts (merge, rebase, cherry-pick, stash)
+git resolve
+
 # Pick a color theme for Terminal and Vim, with a preview
 theme
 
