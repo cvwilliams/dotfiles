@@ -206,7 +206,7 @@ _cat_render() {
   if (( hl )); then _theme_line_bg; hlbg=$REPLY; fi   # the theme's current-line color
 
   local out="" name src tmp="" left right rule_top rule_mid rule_end
-  local -a st
+  local -a info
   local -i size
   for f in $files; do
     name=$f
@@ -234,7 +234,7 @@ _cat_render() {
     if [[ ! -s $src ]]; then
       (( plain )) || out+="${dim}${(l:numw+3:: :)}│${reset} <EMPTY>"$'\n'
     elif _cat_is_binary "$src"; then
-      zstat -A st +size -- "$src"; size=$st[1]
+      zstat -A info +size -- "$src"; size=$info[1]
       out+="${(l:numw+3:: :)}"$'\e[33m'"<binary: $(file --brief -- "$src"), $size bytes; not printed>${reset}"$'\n'
     else
       # Git change markers come from `git diff`, started now so it runs while
@@ -243,7 +243,7 @@ _cat_render() {
       if (( ! plain )) && [[ -z $tmp || $src != $tmp ]]; then
         exec {diff_fd}< <(git -C "${src:h}" diff --no-color --no-ext-diff -U0 -- "${src:t}" 2>/dev/null)
       fi
-      zstat -A st +size -- "$src"; size=$st[1]
+      zstat -A info +size -- "$src"; size=$info[1]
 
       # The text, one array element per line (keeping blank and final lines).
       # Read whole with sysread and split once: reading line by line took

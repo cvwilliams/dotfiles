@@ -82,6 +82,12 @@ out=$(render nope.txt hello.sh); st=$?
   || { print -r -- "cat (missing file): $out"; (( failures++ )) }
 _cat_render --paging=never nope.txt >/dev/null 2>&1
 expect "missing file exit status" 1 "$?"
+_cat_render --paging=never nope.txt hello.sh >/dev/null 2>&1
+expect "missing file, then a good one: exit status" 1 "$?"
+_cat_render --paging=never hello.sh >/dev/null 2>&1
+expect "exit status" 0 "$?"
+_cat_render --paging=never image.png >/dev/null 2>&1
+expect "binary file exit status" 0 "$?"
 mkdir -p folder && touch folder/inside.txt
 expect "folder lists its contents" yes "$(render folder | strip | grep -q inside.txt && echo yes || echo no)"
 
