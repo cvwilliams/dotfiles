@@ -105,8 +105,9 @@ undo() {
   (( found )) || die "no rebase of $branch to undo"
   (( found == 1 )) || die "the last change to $branch wasn't a rebase, so there's nothing for undo to put back (git reflog $branch lists its earlier states)"
   (( ${#log} > found )) || die "can't find where $branch was before its last rebase"
-  local old=${log[found+1]%% *}
+  local old=${log[found+1]%% *} new=${log[found]%% *}
   git reset --quiet --keep $old || die "couldn't put $branch back (your changes would be overwritten)"
+  undo_stack $old $new; local -a moved=($reply)
   # After git rb fix, the commit before the rebase is its fixup!: take that
   # back too, so the changes are staged again, as they were
   # (git rb fix notes its commit, so a fixup! you made yourself stays)
@@ -115,9 +116,39 @@ undo() {
     command rm -f $fixmark
     git reset --quiet --soft 'HEAD^'
     print -r -- "${GRN}✔${FG} ${B}$branch${NB} is back as it was before git rb fix, with your changes staged again${R}"
-    return
+  else
+    print -r -- "${GRN}✔${FG} ${B}$branch${NB} is back as it was before the rebase ${DIM}(${old[1,7]})${R}"
   fi
-  print -r -- "${GRN}✔${FG} ${B}$branch${NB} is back as it was before the rebase ${DIM}(${old[1,7]})${R}"
+  local b
+  for b in $moved; do print -r -- "  ${GRN}✔${FG} and ${B}${b%% *}${NB}, which the rebase moved with it ${DIM}(${${b#* }[1,7]})${R}"; done
+  for b in $undo_skipped; do print -r -- "  ${YEL}⚠${FG} ${B}${b%% *}${NB} was left where it is: ${b#* }${R}"; done
+  return 0
+}
+
+# Branches stacked on this one, which the rebase moved too (rebase.updateRefs):
+# put each back where it was. Git notes those moves as "rewritten during
+# rebase"; a branch counts if that is the last thing that happened to it, it
+# now points inside the rebased branch, and it pointed inside the old one.
+typeset -a undo_skipped
+undo_stack() {   # undo_stack <old tip> <rebased tip> -> reply (moved: "name sha")
+  local old=$1 new=$2 b cur prev l
+  local -a log out=() busy
+  undo_skipped=()
+  # branches checked out in another worktree are left alone (git does too)
+  busy=(${${(M)${(f)"$(git worktree list --porcelain 2>/dev/null)"}:#branch refs/heads/*}#branch refs/heads/})
+  for b in ${(f)"$(git for-each-ref --format='%(refname:short)' refs/heads/)"}; do
+    [[ $b == $branch ]] && continue
+    log=(${(f)"$(git reflog show -n 2 --format='%H %gs' refs/heads/$b 2>/dev/null)"})
+    (( ${#log} == 2 )) || continue
+    [[ ${log[1]#* } == 'rewritten during rebase' ]] || continue
+    cur=${log[1]%% *} prev=${log[2]%% *}
+    git merge-base --is-ancestor $cur $new 2>/dev/null || continue
+    git merge-base --is-ancestor $prev $old 2>/dev/null || continue
+    if (( ${busy[(Ie)$b]} )); then undo_skipped+=("$b it's checked out in another worktree"); continue; fi
+    if git update-ref -m "git rb undo" refs/heads/$b $prev $cur 2>/dev/null; then out+=("$b $prev")
+    else undo_skipped+=("$b it couldn't be moved"); fi
+  done
+  reply=($out)
 }
 
 cur=1 top=1 status_msg=""

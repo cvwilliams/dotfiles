@@ -462,8 +462,9 @@ eject things show what they'll do and ask first (`-y` skips the question), and
     and says before you choose whether the fold will stop with a conflict.
     `-a` folds in all your changes; `git rb fix <commit>` skips the list
   - `git rb undo` puts the branch back as it was before its last rebase, and
-    won't if the branch has changed since. After `git rb fix`, your changes
-    are staged again
+    won't if the branch has changed since. Branches stacked on it that the
+    rebase moved too (`rebase.updateRefs`) go back as well, unless they've
+    changed since. After `git rb fix`, your changes are staged again
   - When a rebase stops on a conflict, it opens the conflict screen: the
     steps done and to come, each conflicted file and how many conflicts it has
     left, and the first one side by side (main's version and this commit's,

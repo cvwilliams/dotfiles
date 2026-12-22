@@ -85,6 +85,29 @@ expect "undo puts every commit back" 5 "$(git rev-list --count main..)"
 out=$(git rb undo 2>&1)
 has "undo twice" "wasn't a rebase, so there's nothing for undo to put back" "$out"
 
+# undo puts stacked branches back too (rebase.updateRefs moved them)
+mkdir -p $T/stack && cd $T/stack && git init -q -b main
+print a > a.txt; git add .; git commit -qm Start
+git switch -qc part1; print b > b.txt; git add .; git commit -qm 'Part one'
+git switch -qc part2; print c > c.txt; git add .; git commit -qm 'Part two'
+git switch -qc other part1; print o > o.txt; git add .; git commit -qm 'Other work'
+git switch -q main; print m > m.txt; git add .; git commit -qm 'Main moves on'
+git switch -q part2
+p1=$(git rev-parse part1) p2=$(git rev-parse part2) other=$(git rev-parse other)
+GIT_SEQUENCE_EDITOR=true git rebase -q -i main
+git merge-base --is-ancestor main part1 || fail "stack" "the rebase didn't move part1 (rebase.updateRefs)"
+out=$(git rb undo 2>&1)
+has "undo: the stacked branch too" "and part1, which the rebase moved with it" "$out"
+expect "undo: part2 back" $p2 "$(git rev-parse part2)"
+expect "undo: part1 back" $p1 "$(git rev-parse part1)"
+expect "undo: other branches left alone" $other "$(git rev-parse other)"
+# a stacked branch that moved again since stays where it is
+GIT_SEQUENCE_EDITOR=true git rebase -q -i main
+git switch -q part1; git commit -q --allow-empty -m 'More on part one'; moved=$(git rev-parse HEAD); git switch -q part2
+out=$(git rb undo 2>&1)
+expect "undo: part2 back again" $p2 "$(git rev-parse part2)"
+expect "undo: a branch changed since stays" $moved "$(git rev-parse part1)"
+
 # --- fixup! commits start out folded under the commit they fix ------------------------
 repo autosquash
 print 'function submit() { check(); ok() }' > form.js; git commit -qam 'fixup! Add the login form'
